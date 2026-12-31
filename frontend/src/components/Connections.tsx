@@ -13,6 +13,8 @@ import {
 import { api } from "../api";
 import { errorText, formatDate } from "../utils";
 import { SecretReveal } from "./HouseholdSettings";
+import { OutsideAssistants } from "./OutsideAssistants";
+import { Privacy } from "./Privacy";
 import type { HouseholdSettings, State } from "../types";
 type Provider = {
   id: string;
@@ -29,6 +31,7 @@ type Token = {
   created_at: string;
   last_used_at?: string | null;
   revoked_at?: string | null;
+  assistant?: boolean;
 };
 type Webhook = {
   id: string;
@@ -348,8 +351,35 @@ export function Connections({
           )}
         </form>
       </section>
+      <Privacy state={state} onReload={onReload} />
       {canToken && (
         <>
+          <OutsideAssistants
+            owner={owner}
+            allowed={settings.outside_assistants ?? false}
+            busy={busy}
+            onAllow={(outside_assistants) =>
+              void run(
+                async () => {
+                  // Only this switch is saved, not what else is being edited above.
+                  const saved = await api<HouseholdSettings>(
+                    "/household/settings",
+                  );
+                  await api("/household/settings", {
+                    ...saved,
+                    outside_assistants,
+                  });
+                  setSettings((now) => ({ ...now, outside_assistants }));
+                  await loadConnections();
+                },
+                t(
+                  outside_assistants
+                    ? "outside.turned_on"
+                    : "outside.turned_off",
+                ),
+              )
+            }
+          />
           <section className="panel settings-panel">
             <div className="settings-title">
               <KeyRound size={22} />
@@ -443,7 +473,10 @@ export function Connections({
                 <div className="management-row" key={token.id}>
                   <KeyRound size={18} />
                   <div className="grow">
-                    <strong>{token.label}</strong>
+                    <strong>
+                      {token.label}
+                      {token.assistant ? ` · ${t("outside.badge")}` : ""}
+                    </strong>
                     <small>
                       {token.scopes
                         .map((scope) =>

@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+**Connect Claude or ChatGPT.** Outside assistants can read a household and change it through `/mcp`, after
+the owner allows it and each person agrees on a page in the app. They propose first, and every change can be
+undone. Desktop programs can use `scripts/mcp_bridge.py`. See docs/integrations.md.
+
+**You decide where your messages go.** Each person can choose no assistant, only this server, the
+household's cloud model, or their own ChatGPT plan. The app shows the exact text before a cloud request
+leaves and keeps a private list of what was sent for 30 days. Names of people and of the household are no
+longer part of it. **After upgrading, cloud requests wait for approval** until a person turns the preview
+off, and cloud requests from Telegram are refused while it is on.
+
+New settings: `MCP_ALLOWED_ORIGINS`. Migration 0016 adds the tables. A custom proxy must also send `/mcp`
+and `/.well-known/` to the API.
+
 **Several people at once.** A save is refused only when someone changed the same item since you opened
 it, and the message says which one. You can undo your own change even after others have worked on
 something else. Open forms remember the version they started from, so they no longer overwrite a newer

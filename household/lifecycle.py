@@ -30,6 +30,7 @@ from .accounts import (
 from .attachment_models import FileObject
 from .attachments import object_path
 from .auth_security import clear_budget, password_budget
+from .cloud import forget_member, sent_by, shown
 from .integration_models import Webhook, WebhookDelivery
 from .kernel import describe, fail, query_rows, receipt, transaction_actor
 from .models import (
@@ -121,6 +122,7 @@ def deleted_households(user):
 def revoke_household_grants(home, now):
     APIToken.objects.filter(member__household=home, revoked_at__isnull=True).update(revoked_at=now)
     HouseholdInvite.objects.filter(household=home, revoked_at__isnull=True).update(revoked_at=now)
+    forget_member(home.pk)
     Webhook.objects.filter(household=home).update(enabled=False)
     WebhookDelivery.objects.filter(household=home, status__in=["pending", "retry", "sending"]).update(
         status="cancelled", last_error="household_deleted"
@@ -202,6 +204,8 @@ def delete_account(proof):
     Passkey.objects.filter(user=user, revoked_at__isnull=True).update(revoked_at=now)
     PasskeyChallenge.objects.filter(user=user).delete()
     revoke_linked_identities(user)
+    for home in homes:
+        forget_member(home.pk, member__user=user)
     Member.objects.filter(user=user).update(is_active=False)
     UserPreference.objects.filter(user=user).delete()
     user.username = "deleted-" + str(uuid.uuid4())
@@ -290,6 +294,11 @@ def export_documents(actor):
                 "model": turn.result.get("model", ""),
             }
         )
+    yield '],"sent_to_providers":['
+    for index, row in enumerate(sent_by(actor).iterator(chunk_size=20)):
+        if index:
+            yield ","
+        yield from encoder.iterencode(shown(row))
     yield "]}"
 
 

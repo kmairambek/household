@@ -115,7 +115,39 @@ export type State = {
     model: string;
     cloud: boolean;
     disclosure: string;
+    /** This person's own choice; empty follows the household. */
+    mode?: string;
+    modes?: string[];
+    preview?: boolean;
+    policy?: ProviderPolicy | null;
   };
+};
+export type ProviderPolicy = {
+  host: string;
+  name: string;
+  known: boolean;
+  training?: string;
+  retention_days?: number;
+  url?: string;
+  checked?: string;
+};
+/** One request to a provider outside this server, as its sender sees it. */
+export type CloudRequest = {
+  id: string;
+  model: string;
+  status: string;
+  sends: number;
+  sent_at: string | null;
+  policy: ProviderPolicy;
+  size: number;
+  parts: { role: string; text: string }[];
+  raw: string;
+  answer: string;
+};
+export type OwnAccount = {
+  connected: boolean;
+  model: string;
+  models: { id: string; label: string }[];
 };
 export type QueryResult = {
   groups?: {
@@ -175,6 +207,7 @@ export type HouseholdSettings = {
   name: string;
   cloud_enabled: boolean;
   cloud_records_enabled?: boolean;
+  outside_assistants?: boolean;
   ai_provider: string;
   ai_model: string;
   locale?: string;

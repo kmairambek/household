@@ -13,6 +13,8 @@ class Household(models.Model):
     cloud_records_enabled = models.BooleanField(default=False)
     ai_provider = models.CharField(max_length=20, default="inherit")
     ai_model = models.CharField(max_length=120, blank=True)
+    # People may connect an outside assistant, such as Claude or ChatGPT, to their own membership.
+    outside_assistants = models.BooleanField(default=False)
     locale = models.CharField(max_length=12, default="en")
     timezone = models.CharField(max_length=64, default="UTC")
     currency = models.CharField(max_length=3, default="USD")
@@ -25,6 +27,9 @@ class Member(models.Model):
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
     role = models.CharField(max_length=12, choices=[(r, r) for r in ("owner", "adult", "member", "viewer")])
     is_active = models.BooleanField(default=True)
+    # Where this person lets their messages go: "" (the household's choice), off, local, cloud or account.
+    ai_mode = models.CharField(max_length=12, blank=True, default="")
+    ai_preview = models.BooleanField(default=True)
 
     class Meta:
         constraints = [
@@ -71,6 +76,13 @@ class APIToken(models.Model):
     revoked_at = models.DateTimeField(null=True)
     last_used_at = models.DateTimeField(null=True)
     created_at = models.DateTimeField(auto_now_add=True)
+    # Only for an assistant that signed in through the connection screen. Its short access is renewed.
+    client_name = models.CharField(max_length=80, blank=True, default="")
+    client_hash = models.CharField(max_length=64, blank=True, default="")
+    refresh_hash = models.CharField(max_length=64, null=True, unique=True)
+    previous_refresh_hash = models.CharField(max_length=64, blank=True, default="", db_index=True)
+    refreshed_at = models.DateTimeField(null=True)
+    renew_until = models.DateTimeField(null=True)
 
 
 class Resource(models.Model):
@@ -203,6 +215,12 @@ class AgentTurn(models.Model):
         constraints = [models.UniqueConstraint(fields=["household", "key"], name="turn_idempotency")]
 
 
+from .assistant_models import (  # noqa: E402,F401
+    CloudRequest,
+    ConnectionCode,
+    HeldDraft,
+    ProviderAccount,
+)
 from .ops_models import WorkerHeartbeat  # noqa: E402,F401
 from .telegram_models import (  # noqa: E402,F401
     NotificationDelivery,

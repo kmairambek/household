@@ -17,6 +17,13 @@ def purge_households():
     return purge_deleted_households(limit=20)
 
 
+def purge_assistant():
+    """Receipts are kept for a month. Unsent requests, unused proposals and codes go sooner."""
+    from household.cloud import purge_requests
+
+    return purge_requests()
+
+
 class WorkerSchedule:
     """Elapsed-time deadlines survive variable polling, model and speech work."""
 
@@ -56,6 +63,12 @@ def worker_cycle(cycles=0, once=False, schedule=None):
             else:
                 purged = value
             progress()
+        except Exception as exc:
+            failed = True
+            capture_error(exc, source="worker")
+    if schedule.due("assistant", 3600, force=once):
+        try:
+            purge_assistant()
         except Exception as exc:
             failed = True
             capture_error(exc, source="worker")

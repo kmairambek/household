@@ -1,6 +1,5 @@
 """Telegram HMAC validation and cookie-independent, revocable device sessions."""
 
-import base64
 import hashlib
 import hmac
 import json
@@ -10,7 +9,6 @@ import secrets
 from datetime import timedelta
 from urllib.parse import parse_qsl
 
-from cryptography.fernet import Fernet, InvalidToken
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.sessions.backends.base import SessionBase
@@ -19,6 +17,7 @@ from django.db import transaction
 from django.utils import timezone
 from django.utils.deprecation import MiddlewareMixin
 
+from .crypto import seal, unseal
 from .kernel import fail
 from .models import DeviceSession, Member, TelegramAccount, TelegramLinkToken, TelegramRate
 
@@ -46,22 +45,18 @@ def digest(value):
     return hashlib.sha256(value.encode()).hexdigest()
 
 
-def secret_box():
-    key = hashlib.sha256(("household.telegram.encrypted.v1\0" + settings.SECRET_KEY).encode()).digest()
-    return Fernet(base64.urlsafe_b64encode(key))
+BOX = "household.telegram.encrypted.v1"
 
 
 def encrypt(value):
-    return (
-        secret_box().encrypt(json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode()).decode()
-    )
+    return seal(BOX, value)
 
 
 def decrypt(value):
-    try:
-        return json.loads(secret_box().decrypt(value.encode()))
-    except (InvalidToken, ValueError, TypeError, UnicodeError):
+    opened = unseal(BOX, value)
+    if opened is None:
         fail("telegram_payload", "Telegram pending data is unavailable", 409)
+    return opened
 
 
 def validate_init_data(raw):

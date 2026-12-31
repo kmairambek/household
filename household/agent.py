@@ -86,7 +86,7 @@ NOTHING_SAVED = (
 )
 
 
-def resolve_intent(message, context, locale, info):
+def resolve_intent(message, context, locale, info, ask=None):
     """Use the model for natural phrasing without letting record content grant writes."""
     intent = intent_for(message, context, locale)
     # A making word without any part of the app: "Track our runs", not "Use dark mode". It starts
@@ -98,16 +98,19 @@ def resolve_intent(message, context, locale, info):
         return "create_space"
     if command_text(message, locale).casefold() in bundled_phrases("confirmations"):
         return "unknown"
-    raw = call_model(
+    schema = IntentDecision.model_json_schema()
+    raw = (ask or call_model)(
         [
             {
                 "role": "system",
                 "content": "Classify only the supplied user's current request. Return the JSON schema. No operations. read = a question or request to inspect data; create = the person wants to start keeping a new kind of thing: a new list, log, catalogue, tracker, diary, budget or place for something. Stating the need or asking for help keeping track of it counts, and they often name the details to keep; build = an explicit request to change fields, pages, dashboards, forms, menus or workflows of the app; add/update/archive = explicit requests on existing records. Set explicit_change true ONLY when this message itself asks you to make a concrete change. Describing what someone else wants, discussing possibilities, greetings, unclear messages and confirmations without a complete requested action are unknown with explicit_change false. Never infer an action from previous conversation: none is provided. Questions about whether a feature is possible are read, not build. A request to display or place a chart or metric ON a named app page is build, including when the page name comes before the verb. An ordinary request to inspect values without changing a page is read. When unsure choose unknown and false."
-                + ("" if any(r["kind"] == "type" for r in context["resources"]) else NOTHING_SAVED),
+                + ("" if any(r["kind"] == "type" for r in context["resources"]) else NOTHING_SAVED)
+                # Only the local service takes a schema apart from the text.
+                + (" Schema: " + model_json(schema) if info.get("cloud") else ""),
             },
             {"role": "user", "content": message},
         ],
-        {**info, "schema": IntentDecision.model_json_schema(), "timeout": 25},
+        {**info, "schema": schema, "timeout": 25},
     )
     try:
         decision = IntentDecision.model_validate_json(raw)
@@ -212,34 +215,76 @@ def validate_provider_selection(provider, model):
     return {"provider": provider, "model": model}
 
 
+def own_account_allowed(home):
+    return bool(settings.AI_ALLOW_CLOUD and home.cloud_enabled)
+
+
+def household_provider(home):
+    return settings.AI_PROVIDER if home.ai_provider == "inherit" else home.ai_provider
+
+
+def allowed_modes(home):
+    """Where the owner lets people send their messages. Turning the assistant off is always allowed."""
+    shared = household_provider(home)
+    if shared not in ("local", "cloud", "mock"):
+        return []
+    modes = ["mock"] if shared == "mock" else []
+    if configured_models("local"):
+        modes.append("local")
+    if own_account_allowed(home):
+        modes += (["cloud"] if configured_models("cloud") else []) + ["account"]
+    return modes
+
+
 def provider_info(actor):
-    selected = getattr(actor.household, "ai_provider", "inherit")
-    provider = settings.AI_PROVIDER if selected == "inherit" else selected
-    model = settings.AI_MODEL if selected == "inherit" else actor.household.ai_model
+    from .cloud import policy
+    from .own_account import connected
+    from .own_account import host as account_host
+
+    home, shared = actor.household, household_provider(actor.household)
+    modes = allowed_modes(home)
+    # A person's choice is never replaced by another one: when it is not possible, the assistant stops.
+    provider = {"off": "disabled"}.get(actor.ai_mode, actor.ai_mode or shared)
+    own = connected(actor) if provider == "account" and "account" in modes else None
+    models = [own.model] if own else configured_models(provider) if provider in ("local", "cloud") else []
+    model = settings.AI_MODEL if home.ai_provider == "inherit" else home.ai_model
     if provider == "mock":
-        model = "simulator-v1"
-    item = next((item for item in provider_catalog() if item["id"] == provider), None)
-    cloud = provider == "cloud"
-    enabled = bool(item and item["enabled"] and model in [m["id"] for m in item["models"]])
+        model, models = "simulator-v1", ["simulator-v1"]
+    elif provider != shared and model not in models:
+        model = models[0] if models else ""
+    cloud = provider in ("cloud", "account")
+    offered = {item["id"] for item in provider_catalog() if item["enabled"]} | ({"account"} if own else set())
+    enabled = provider in modes and provider in offered and model in models
+    host = ""
     if cloud:
-        enabled = enabled and settings.AI_ALLOW_CLOUD and actor.household.cloud_enabled
+        configured = urlparse(settings.AI_CLOUD_BASE_URL or settings.AI_BASE_URL)
+        host = account_host() if provider == "account" else configured.netloc.rpartition("@")[2]
     return {
         "enabled": enabled,
         "provider": provider,
         "model": model,
         "cloud": cloud,
         "simulator": provider == "mock",
-        "reads_enabled": enabled and (not cloud or actor.household.cloud_records_enabled),
+        "reads_enabled": enabled and (not cloud or home.cloud_records_enabled),
         "status": "configured" if enabled else "disabled",
-        "disclosure": (
-            "Your message, permitted definitions and requested unsealed records are sent to the configured provider. "
-            "Other members' private records, sealed fields, past summaries and page narratives are excluded."
-            if cloud and actor.household.cloud_records_enabled
-            else item["disclosure"]
-            if item
-            else "The household assistant is disabled."
-        ),
+        "disclosure": disclosure(provider, home) if enabled else "The household assistant is disabled.",
+        "mode": actor.ai_mode,
+        "modes": modes,
+        "preview": actor.ai_preview,
+        "host": host,
+        "policy": policy(host) if host else None,
     }
+
+
+def disclosure(provider, home):
+    if provider in ("cloud", "account") and home.cloud_records_enabled:
+        return (
+            "Your message, permitted definitions and requested unsealed records are sent to the configured "
+            "provider. Other members' private records, sealed fields, names of people and of the household, "
+            "past summaries and page narratives are excluded."
+        )
+    lookup = "cloud" if provider == "account" else provider
+    return next(item["disclosure"] for item in provider_catalog() if item["id"] == lookup)
 
 
 def provider_endpoint(provider):
@@ -297,33 +342,58 @@ def bounded_json(response, *, deadline=None):
     return json.loads(b"".join(chunks))
 
 
+def cloud_body(messages, model):
+    return model_json(
+        {
+            "model": model,
+            "messages": messages,
+            "temperature": 0,
+            "max_tokens": 8000,
+            "response_format": {"type": "json_object"},
+        }
+    )
+
+
+def ask_model(actor, turn, info, messages, config):
+    """A local request goes straight to the model. One that leaves the server is shown and recorded."""
+    if not info["cloud"]:
+        return call_model(messages, config)
+    from . import cloud, own_account
+
+    if info["provider"] == "account":
+        body = own_account.request_body(messages, info["model"])
+        return cloud.ask(
+            actor, turn, info["host"], info, body, lambda: own_account.send(actor, body, config["timeout"])
+        )
+    body = cloud_body(messages, info["model"])
+    return cloud.ask(
+        actor, turn, info["host"], info, body, lambda: call_model(messages, {**config, "body": body})
+    )
+
+
 def call_model(messages, config=None):
     config = config or {"provider": settings.AI_PROVIDER, "model": settings.AI_MODEL}
     provider, model = config["provider"], config["model"]
     if provider == "local" and "cloud" in model.lower():
         fail("provider_config", "Cloud-backed model names cannot be used in local mode", 503)
     endpoint = provider_endpoint(provider)
-    payload = {
-        "model": model,
-        "messages": messages,
-        "temperature": 0,
-        "max_tokens": 8000,
-        "response_format": {"type": "json_object"},
-    }
+    body = config.get("body") or cloud_body(messages, model)
     target = endpoint.geturl().rstrip("/") + "/chat/completions"
     local = provider == "local"
     if local:
         # Native Ollama supports a complete JSON Schema, a bounded context window,
         # and disabling thinking without relying on compatibility-layer extensions.
         target = f"{endpoint.scheme}://{endpoint.netloc}/api/chat"
-        payload = {
-            "model": model,
-            "messages": messages,
-            "stream": False,
-            "think": False,
-            "format": config.get("schema", Plan.model_json_schema()),
-            "options": {"temperature": 0, "num_ctx": 16384, "num_predict": 4096},
-        }
+        body = model_json(
+            {
+                "model": model,
+                "messages": messages,
+                "stream": False,
+                "think": False,
+                "format": config.get("schema", Plan.model_json_schema()),
+                "options": {"temperature": 0, "num_ctx": 16384, "num_predict": 4096},
+            }
+        )
     headers = provider_headers(provider, endpoint)
     deadline = time.monotonic() + config.get("timeout", 75)
     with httpx.Client(
@@ -339,7 +409,9 @@ def call_model(messages, config=None):
                 metadata = bounded_json(response, deadline=deadline)
             if metadata.get("remote_host") or metadata.get("remote_model"):
                 fail("provider_config", "This Ollama model forwards to a cloud service", 503)
-        with client.stream("POST", target, json=payload, headers=headers) as response:
+        with client.stream(
+            "POST", target, content=body.encode(), headers={**headers, "Content-Type": "application/json"}
+        ) as response:
             result = bounded_json(response, deadline=deadline)
             if (local and result.get("done_reason") == "length") or (
                 not local and result["choices"][0].get("finish_reason") == "length"
@@ -515,7 +587,7 @@ def ensure_turn_authority(actor, original_provider, telegram_account_id=None, de
         )
     selected = provider_info(current)
     if not selected["enabled"] or any(
-        selected[k] != original_provider[k] for k in ("provider", "model", "reads_enabled")
+        selected[k] != original_provider[k] for k in ("provider", "model", "reads_enabled", "host")
     ):
         fail(
             "provider_changed",
@@ -584,7 +656,12 @@ def run_turn(
     telegram_account_id=None,
     device_session_id=None,
     current_page_key=None,
+    approve_request=None,
+    approve_rest=False,
 ):
+    from .cloud import NeedsApproval, approve
+    from .cloud import receipt as cloud_request
+
     if source == "telegram" and telegram_account_id is None:
         fail("channel_revoked", "A current Telegram connection is required", 409)
     identity = {"message": message, "actor": actor.id}
@@ -632,8 +709,10 @@ def run_turn(
             turn.status = "running"
             turn.stage = "planning"
             turn.event_revision += 1
-            turn.result = {"_permission_role": actor.role}
+            turn.result = {"_permission_role": actor.role, "_approve_rest": approve_rest}
             turn.save()
+        if approve_request is not None:
+            approve(actor, turn, approve_request)
         if current_page_key is not None:
             try:
                 current_page = get_resource(actor, "page", current_page_key)
@@ -643,6 +722,12 @@ def run_turn(
             else:
                 require_read(actor, current_page)
     try:
+        if source == "telegram" and info["cloud"] and info["preview"]:
+            fail(
+                "preview_required",
+                "Open the app to see what will be sent, or turn the preview off there",
+                409,
+            )
         if not info["enabled"]:
             fail(
                 "provider_disabled",
@@ -672,7 +757,11 @@ def run_turn(
             f"Respond in locale {locale}; technical keys use Latin snake_case. "
         )
         deadline = time.monotonic() + 150
-        intent = resolve_intent(message, context, locale, info)
+
+        def ask(messages, config):
+            return ask_model(actor, turn, info, messages, config)
+
+        intent = resolve_intent(message, context, locale, info, ask)
         draft_turn = page_draft_request(message, context, intent, locale) and not info["simulator"]
         if draft_turn:
             if glossary := bundled_phrases("glossary"):
@@ -776,7 +865,7 @@ def run_turn(
                     )
                 )
             else:
-                raw = call_model(
+                raw = ask(
                     messages,
                     {**info, "schema": schema, "timeout": min(75, max(1, deadline - time.monotonic()))},
                 )
@@ -889,6 +978,10 @@ def run_turn(
                     }
                 )
         fail("provider_budget", "The assistant did not return a final answer within its turn budget", 422)
+    except NeedsApproval as waiting:
+        # Nothing left the server. The same message and key continue once its sender agrees.
+        finish_turn(actor, turn, "paused")
+        return {"approval": cloud_request(actor, waiting.request.pk)}
     except Exception as exc:
         finish_turn(actor, turn, "failed")
         if isinstance(exc, KernelError):

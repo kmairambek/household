@@ -1,6 +1,68 @@
 # Connect an outside agent or service
 
-The integration surface has two parts: revocable inbound REST capabilities and signed outbound change notifications. Vendor-specific OAuth adapters are not bundled. Provider credentials, webhook destination approval and privileged household settings are controlled by the human owner/operator; models cannot configure them.
+The integration surface has three parts: outside assistants through the Model Context Protocol (MCP), revocable inbound REST tokens, and signed outbound change notifications. Assistants such as Claude and ChatGPT connect through `/mcp`. Provider credentials, webhook destination approval and privileged household settings are controlled by the human owner/operator; models cannot configure them.
+
+## Claude, ChatGPT and other assistants
+
+The assistant you already pay for can read the household and change it, with your own permissions.
+
+1. The server needs a public HTTPS address. Claude and ChatGPT on the web call it from their servers.
+2. The owner opens **Connections → Connect Claude or ChatGPT** and allows outside assistants.
+3. Add the address shown there, `https://your-household.example/mcp`, as a custom connector. In Claude,
+   that is under Settings, Connectors. In ChatGPT, turn on developer mode in the connector settings first.
+4. The assistant opens a page of your household. Sign in, check who asks, and choose whether it may save
+   changes. Only adults can connect an assistant.
+
+| Tool | Does | Needs |
+| --- | --- | --- |
+| `describe_household` | Collections, fields, pages, reminders and recent changes | read |
+| `find_entries` | One filtered, sorted or grouped query | read |
+| `propose_change` | Checks a change and says what it would do. Saves nothing | write |
+| `apply_change` | Saves a proposal made in the last 30 minutes, once | write |
+| `undo_change` | Undoes one of your own changes | write |
+
+Sealed fields and collections are left out, and so are the names of members and the household. When the
+assistant rewrites a page or collection, the server puts its sealed parts back. Changes appear in Activity
+as **Outside assistant**. Access lasts an hour and renews itself for up to 90 days. End it with **Revoke**,
+or by turning outside assistants off, which disconnects all of them.
+
+What the assistant reads goes to the company that runs it, under your account there.
+
+**Programs on your own computer** do not need a public address. Create an access token in Connections and
+let the program start the bridge, which needs only Python:
+
+```json
+{
+  "mcpServers": {
+    "household": {
+      "command": "python3",
+      "args": ["/path/to/household/scripts/mcp_bridge.py", "--url", "http://localhost:8088"],
+      "env": { "HOUSEHOLD_API_TOKEN": "hh_…" }
+    }
+  }
+}
+```
+
+For developers: the server speaks MCP 2026-07-28 and the older handshake (2025-03-26 to 2025-11-25) over
+stateless HTTP. Sign-in is OAuth 2.1 with PKCE, dynamic registration, rotating refresh tokens and the
+`iss` parameter. `MCP_ALLOWED_ORIGINS` lists the websites that may call `/mcp` from a browser.
+
+### Check a real connection
+
+The tests use a stand-in for the assistant. After installing on a public address, check once by hand:
+connect it, ask what is in the household, ask for a new entry, see it in Activity, undo it, and revoke the
+connection.
+
+## Your own ChatGPT plan inside the app
+
+`AI_ALLOW_CLOUD=true` and the owner's cloud permission let each adult connect their own ChatGPT plan under
+**Connections → Where your messages go**. Only that person's messages use it, within their plan's limits.
+This uses the sign-in OpenAI publishes for open-source apps. It is a preview: OpenAI may change it, and
+sends paid or hosted services to a separate request form. The tokens are encrypted and never reach a
+browser. This has been tested only against a stand-in for OpenAI's servers.
+
+When the app does not run on your own computer, the sign-in ends on a `127.0.0.1` page that does not open.
+Copy that page's address into the app to finish.
 
 ## Inbound API and Python SDK
 
@@ -59,3 +121,5 @@ Webhook signing keys derive from the installation secret and connection ID. Rota
 Configure `AI_CLOUD_BASE_URL=https://your-service/v1`, `AI_CLOUD_MODELS=<allowed model IDs>`, `AI_API_KEY`, and `AI_ALLOW_CLOUD=true` in the operator's `.env`. Recreate the API. An owner selects a model and enables that household's disclosure switch in Connections.
 
 The adapter uses `/models` for a readiness probe and `/chat/completions` with JSON output for planning. Services vary in model names and JSON-mode support; run the connection check and actual configuration/CRUD requests before relying on it. No live external provider call is required for local testing. Stored record queries are disabled by default. A separate owner opt-in in Connections permits bounded, actor-authorized, unsealed record queries; sealed filter/order/aggregate fields are also denied. Consent is rechecked after each model call and before reading or committing.
+
+Each person sees the exact text of a cloud request before it leaves, unless they turn that off, and can read what was sent for 30 days. The bot cannot show the text, so cloud requests from Telegram are refused while the preview is on. `household/providers.json` holds what a provider says about training and retention, with the date somebody last checked it. Update the date only after reading the linked page again.

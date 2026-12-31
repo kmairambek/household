@@ -124,6 +124,9 @@ class AgentInput(Contract):
     message: str = Field(min_length=1, max_length=4000)
     idempotency_key: str = Field(min_length=8, max_length=90, pattern=r"^[A-Za-z0-9_:-]+$")
     current_page_key: Key | None = None
+    # The one request the person has read and agreed to send, and whether that covers the rest of this turn.
+    approve_request: UUID | None = None
+    approve_rest: bool = False
 
 
 def actor_for(request):
@@ -371,6 +374,8 @@ async def agent_turn(request: Request):
         locale=locale,
         device_session_id=device_session_id,
         current_page_key=data.current_page_key,
+        approve_request=data.approve_request,
+        approve_rest=data.approve_rest,
     )
 
 
@@ -391,6 +396,12 @@ register_account_routes(api, db_endpoint)
 from .integrations import register_integration_routes  # noqa: E402
 
 register_integration_routes(api, db_endpoint)
+
+from .connect import register_connect_routes  # noqa: E402
+from .mcp import register_mcp_routes  # noqa: E402
+
+register_connect_routes(api, db_endpoint)
+register_mcp_routes(api, db_endpoint)
 
 from .agent_api import register_agent_routes  # noqa: E402
 

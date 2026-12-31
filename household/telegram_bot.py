@@ -604,7 +604,11 @@ def process_updates(limit=10):
                             row,
                             account.dm_chat_id,
                             account.telegram_id,
-                            "link_invalid" if "token" in error or "linked" in error else "error",
+                            "preview_required"
+                            if error == "preview_required"
+                            else "link_invalid"
+                            if "token" in error or "linked" in error
+                            else "error",
                             account=account,
                         )
             except Exception:

@@ -51,5 +51,7 @@
   "already_have": "You already have “{name}”. Open it, or tell me what to change in it.",
   "visible_household": "Everyone in your household can see it.",
   "visible_adults": "Only adults can see it.",
-  "visible_private": "Only you can see it."
+  "visible_private": "Only you can see it.",
+  "account_connected": "Your account is connected. You can close this page.",
+  "preview_required": "Your messages would go to a cloud model, and you asked to see the exact text first. Open the app to send this, or turn the preview off in Connections."
 }

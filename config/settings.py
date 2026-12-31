@@ -79,6 +79,11 @@ AI_LOCAL_BASE_URL = os.environ.get("AI_LOCAL_BASE_URL", "http://host.docker.inte
 AI_LOCAL_REMOTE_ORIGIN = os.environ.get("AI_LOCAL_REMOTE_ORIGIN", "").rstrip("/")
 AI_LOCAL_API_KEY = os.environ.get("AI_LOCAL_API_KEY", "")
 AI_CLOUD_BASE_URL = os.environ.get("AI_CLOUD_BASE_URL", "")
+# Browser-based tools that may call /mcp. Claude and ChatGPT call it from their own servers.
+MCP_ALLOWED_ORIGINS = env_list("MCP_ALLOWED_ORIGINS", "https://claude.ai,https://chatgpt.com")
+# A person's own ChatGPT plan. Fixed addresses; only tests replace them.
+CHATGPT_AUTH_URL = "https://auth.openai.com"
+CHATGPT_API_URL = "https://api.openai.com/v1"
 AI_LOCAL_MODELS = [
     v.strip() for v in os.environ.get("AI_LOCAL_MODELS", "qwen3:4b,qwen3:8b").split(",") if v.strip()
 ]
@@ -96,6 +101,8 @@ HOUSEHOLD_DEFAULT_LOCALE = os.environ.get("HOUSEHOLD_DEFAULT_LOCALE", "en").stri
 HOUSEHOLD_DEFAULT_TIMEZONE = os.environ.get("HOUSEHOLD_DEFAULT_TIMEZONE", "UTC").strip()
 HOUSEHOLD_DEFAULT_CURRENCY = os.environ.get("HOUSEHOLD_DEFAULT_CURRENCY", "USD").strip().upper()
 TRUSTED_PROXY_CIDRS = env_list("TRUSTED_PROXY_CIDRS", "127.0.0.0/8,::1/128")
+# Request limits count each person's address. Without this, a whole family shares the proxy's.
+BOLT_TRUSTED_PROXIES = TRUSTED_PROXY_CIDRS
 WEBAUTHN_ENABLED = env_bool("WEBAUTHN_ENABLED", True)
 WEBAUTHN_RP_ID = os.environ.get("WEBAUTHN_RP_ID", "localhost").strip().lower()
 WEBAUTHN_RP_NAME = os.environ.get("WEBAUTHN_RP_NAME", "Household").strip()

@@ -45,9 +45,21 @@ Python keeps the contract library, policy checks, Django transactions, worker, a
 
 The assistant narrows structured output to the requested task. Basic list creation uses a typed `AppDraft`, compiled by trusted code into schema and page operations with matching bindings. Read questions cannot submit mutations. Updates first read permitted records, then use their actual keys and typed fields. The executor still validates every resulting operation and commits the complete batch atomically. Provider requests use a 150-second planning budget checked between stages, HTTP inactivity timeouts of at most 75 seconds, and elapsed-time checks while reading responses; the planning budget is not a preemptive wall-clock deadline.
 
+## Where a request to a model may go
+
+`agent.provider_info(actor)` decides once per turn: the person's own choice inside what the owner and the
+operator allow, or the household's connection. An impossible choice disables the assistant for that person.
+`cloud.ask` is the only way out of the server. It stores the exact body, stops the turn when the person has
+not approved it, and sends that body unchanged. The app then repeats the turn with the same key; answers that
+already arrived are reused, so approving the second request of a turn does not send the first one again.
+
+An outside assistant is not a model the app calls. It calls `/mcp`, which turns its tools into `kernel.execute`
+and `query_rows` with the same permissions as a cloud model: nothing sealed, and no names.
+
 ## Stored primitives
 
-- `Household`: isolation boundary, current version, timezone, locale, currency, cloud consent and model selection.
+- `Household`: isolation boundary, current version, timezone, locale, currency, cloud consent, outside-assistant consent and model selection.
+- `CloudRequest`, `ProviderAccount`, `HeldDraft`, `ConnectionCode`: one person's sent requests, own provider sign-in, prepared changes and one-time connection codes.
 - `Member`: one user's role in one household, active flag and unique membership. A user may join multiple households; a session selects one.
 - `HouseholdInvite`, `DeviceSession`, `APIToken`: expiring single-use invitations, revocable device sessions, scoped external capabilities. Secret tokens are hashed; device metadata never returns a login cookie.
 - `Resource`: an indexed `(household, kind, key)` document with owner, JSONB body, archive flag, and `version`, the household version that last changed it. Kinds: type, record, relation, edge, page, query, workflow, theme, attachment, view. A `view` is one person's arrangement of a page; only its owner can read it.

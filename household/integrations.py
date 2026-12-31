@@ -29,8 +29,13 @@ from .models import APIToken, Household, Member
 from .observability import log_event
 
 
-@transaction.atomic
 def token_actor(raw, scope):
+    return token_access(raw, scope)[0]
+
+
+@transaction.atomic
+def token_access(raw, scope, door="api"):
+    """Who this token speaks for. An assistant that signed in may only use the door made for it."""
     if not raw.startswith("Bearer hh_") or len(raw) > 200:
         fail("invalid_token", "A valid integration token is required", 401)
     key_hash = hashlib.sha256(raw[7:].encode()).hexdigest()
@@ -49,10 +54,14 @@ def token_actor(raw, scope):
     ).first()
     if token is None:
         fail("invalid_token", "A valid integration token is required", 401)
+    if token.client_name and door != "mcp":
+        fail("invalid_token", "A valid integration token is required", 401)
+    if door == "mcp" and not actor.household.outside_assistants:
+        fail("assistants_off", "The household owner has not allowed outside assistants", 403)
     if scope not in token.scopes:
         fail("insufficient_scope", "This token does not grant that capability", 403)
     APIToken.objects.filter(pk=token.pk).update(last_used_at=timezone.now())
-    return actor
+    return actor, token
 
 
 def validate_destination(url):

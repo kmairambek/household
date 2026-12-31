@@ -12,27 +12,35 @@ from .kernel import (
     fail,
     field_visible,
     get_resource,
+    readable,
     require_read,
     resources,
     validate_query,
 )
+from .queries import query_fields
 
 QUERY_FILTERS = 8
 
 
-def shown_component(actor, component):
-    """The block as this person sees it, or None when it shows something they may not read."""
+def shown_component(actor, component, cloud=False):
+    """The block as this person sees it, or None when it shows something they may not read.
+
+    With `cloud`, sealed data counts as something that may not be read.
+    """
     c = copy.deepcopy(component)
     try:
         type_key = c.get("type_key")
         if c.get("query_key"):
             q = get_resource(actor, "query", c["query_key"])
-            validate_query(actor, Query.model_validate(q.body))
+            query = Query.model_validate(q.body)
+            if uses_sealed(validate_query(actor, query), query_fields(query)) and cloud:
+                return None
             type_key = q.body["type_key"]
         if type_key:
             typ = get_resource(actor, "type", type_key)
-            require_read(actor, typ)
-            allowed = {f["key"] for f in typ.body["fields"] if field_visible(actor, f, typ.owner_id)}
+            if not readable(actor, typ, cloud):
+                return None
+            allowed = {f["key"] for f in typ.body["fields"] if field_visible(actor, f, typ.owner_id, cloud)}
             if c["kind"] == "agenda" and c["fields"][0] not in allowed:
                 return None
             c["fields"] = [f for f in c["fields"] if f in allowed]
@@ -47,8 +55,12 @@ def without_lone_rails(components):
     return [{**c, "rail": None} if c.get("rail") and rails.count(c["rail"]) < 2 else c for c in components]
 
 
-def shown_components(actor, components):
-    return without_lone_rails([c for c in (shown_component(actor, c) for c in components) if c])
+def uses_sealed(typ, keys):
+    return any(f["key"] in keys and f.get("sealed") for f in typ.body["fields"])
+
+
+def shown_components(actor, components, cloud=False):
+    return without_lone_rails([c for c in (shown_component(actor, c, cloud) for c in components) if c])
 
 
 def weave(old, new, unseen, name=lambda item: item["key"]):

@@ -64,6 +64,12 @@ A cloud model needs an HTTPS `AI_CLOUD_BASE_URL`, `AI_CLOUD_MODELS`, `AI_API_KEY
 `AI_ALLOW_CLOUD=true`. An owner must then also allow it for their household under **Connections**.
 What is sent and what never leaves is described in [security](docs/security.md).
 
+Each person decides under **Connections** where their own messages go, and sees the exact text before a
+cloud request leaves the server.
+
+You can also work the other way round: let Claude, ChatGPT or another assistant you already use read and
+change your household. See [connect an assistant](docs/integrations.md#claude-chatgpt-and-other-assistants).
+
 Models make mistakes. Their answer is data that the app checks like any other change. It is never run
 as code, SQL or HTML.
 

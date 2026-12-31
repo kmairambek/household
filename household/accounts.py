@@ -18,6 +18,7 @@ from pydantic import Field, model_validator
 
 from household_sdk.contracts import Contract
 
+from .cloud import forget_member
 from .kernel import fail, transaction_actor
 from .localization import (
     client_config,
@@ -270,6 +271,7 @@ class SettingsInput(HouseholdInput):
     currency: str | None = Field(default=None, max_length=3)
     cloud_enabled: bool
     cloud_records_enabled: bool = False
+    outside_assistants: bool | None = None
     ai_provider: str = Field(default="inherit", min_length=1, max_length=20)
     ai_model: str = Field(default="", max_length=120)
 
@@ -280,7 +282,9 @@ def token_snapshot(token):
         "label": token.label,
         "prefix": token.prefix,
         "scopes": token.scopes,
-        "expires_at": token.expires_at.isoformat(),
+        # An assistant that signed in renews its own access until this date.
+        "assistant": bool(token.client_name),
+        "expires_at": (token.renew_until or token.expires_at).isoformat(),
         "created_at": token.created_at.isoformat(),
         "last_used_at": token.last_used_at.isoformat() if token.last_used_at else None,
         "revoked_at": token.revoked_at.isoformat() if token.revoked_at else None,
@@ -292,6 +296,7 @@ def settings_snapshot(home):
         "name": home.name,
         "cloud_enabled": home.cloud_enabled,
         "cloud_records_enabled": home.cloud_records_enabled,
+        "outside_assistants": home.outside_assistants,
         "ai_provider": home.ai_provider,
         "ai_model": home.ai_model,
         "locale": home.locale,
@@ -381,6 +386,7 @@ def register_account_routes(api, db_endpoint):
         # never silently brings old grants back to life.
         if not member.is_active:
             APIToken.objects.filter(member=member, revoked_at__isnull=True).update(revoked_at=timezone.now())
+            forget_member(home.id, member_id=member.pk)
         if not member.is_active or member.role != "owner":
             HouseholdInvite.objects.filter(
                 created_by=member, revoked_at__isnull=True, accepted_at__isnull=True
@@ -590,6 +596,13 @@ def register_account_routes(api, db_endpoint):
         home.name, home.cloud_enabled = data.name.strip(), data.cloud_enabled
         home.cloud_records_enabled = data.cloud_enabled and data.cloud_records_enabled
         home.ai_provider, home.ai_model = data.ai_provider, data.ai_model
+        if data.outside_assistants is not None:
+            home.outside_assistants = data.outside_assistants
+            if not data.outside_assistants:
+                # Allowing it again later must not bring old connections back.
+                APIToken.objects.filter(member__household=home, revoked_at=None).exclude(
+                    client_name=""
+                ).update(revoked_at=timezone.now())
         if data.locale is not None:
             home.locale = validate_locale(data.locale)
         if data.timezone is not None:
@@ -601,6 +614,7 @@ def register_account_routes(api, db_endpoint):
                 "name",
                 "cloud_enabled",
                 "cloud_records_enabled",
+                "outside_assistants",
                 "ai_provider",
                 "ai_model",
                 "locale",

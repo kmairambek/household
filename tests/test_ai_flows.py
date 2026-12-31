@@ -248,6 +248,7 @@ def test_external_provider_receives_no_record_data_or_local_history(owner):
         True,
     )
     owner.household.save()
+    without_preview(owner)
     request = {"summary": "Read records", "queries": [{"type_key": "notes"}]}
     with patch("household.agent.call_model", return_value=json.dumps(request)) as model:
         with pytest.raises(KernelError) as exc:
@@ -260,6 +261,13 @@ def test_external_provider_receives_no_record_data_or_local_history(owner):
         and "private-local-history" not in sent
     )
     assert ChangeSet.objects.count() == 1
+
+
+def without_preview(*members):
+    """These tests are about what is sent, not about the screen that shows it first."""
+    for person in members:
+        person.ai_preview = False
+        person.save(update_fields=["ai_preview"])
 
 
 def enable_cloud_records(owner):
@@ -276,6 +284,7 @@ def test_cloud_record_consent_allows_scoped_update_without_private_or_sealed_val
     typ.body["fields"][1]["sealed"] = True
     typ.save()
     enable_cloud_records(owner)
+    without_preview(child)
     plans = [
         {"summary": "Find milk", "queries": [{"type_key": "notes"}]},
         {
@@ -307,6 +316,7 @@ def test_cloud_record_consent_allows_scoped_update_without_private_or_sealed_val
 def test_cloud_record_consent_revocation_during_model_call_prevents_read_and_commit(owner):
     notes(owner)
     enable_cloud_records(owner)
+    without_preview(owner)
 
     def model(*args):
         owner.household.cloud_records_enabled = False
@@ -423,6 +433,7 @@ def test_cloud_consent_revocation_during_generation_prevents_commit(owner):
         True,
     )
     owner.household.save()
+    without_preview(owner)
 
     def revoke(messages, config):
         owner.household.cloud_enabled = False

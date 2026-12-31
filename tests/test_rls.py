@@ -1,9 +1,18 @@
 import pytest
 from django.db import DatabaseError, connection, transaction
+from django.utils import timezone
 
 from household.attachment_models import FileObject
 from household.kernel import KernelError, describe, execute, query_rows, transaction_actor
-from household.models import NotificationDelivery, Resource, TelegramChat
+from household.models import (
+    AgentTurn,
+    CloudRequest,
+    HeldDraft,
+    NotificationDelivery,
+    ProviderAccount,
+    Resource,
+    TelegramChat,
+)
 from household_sdk.contracts import Query
 from tests.sample_space import sample_space
 
@@ -32,6 +41,21 @@ def test_postgres_runtime_role_is_fail_closed_without_scope(owner, another_home)
         chat_id=chat.chat_id,
         event_key="rls-fixture",
     )
+    turn = AgentTurn.objects.create(household=owner.household, actor=owner, key="rls", request_hash="x")
+    CloudRequest.objects.create(
+        household=owner.household,
+        member=owner,
+        turn=turn,
+        digest="d",
+        host="h",
+        model="m",
+        body_encrypted="b",
+    )
+    ProviderAccount.objects.create(household=owner.household, member=owner, host_id="urn:uuid:rls")
+    HeldDraft.objects.create(
+        household=owner.household, member=owner, purpose="change", expires_at=timezone.now()
+    )
+    private = (CloudRequest, ProviderAccount, HeldDraft)
     with connection.cursor() as cursor:
         cursor.execute(
             "SELECT relrowsecurity, relforcerowsecurity FROM pg_class "
@@ -55,7 +79,13 @@ def test_postgres_runtime_role_is_fail_closed_without_scope(owner, another_home)
             assert FileObject.objects.count() == 0
             assert TelegramChat.objects.count() == 0
             assert NotificationDelivery.objects.count() == 0
+            assert [model.objects.count() for model in private] == [0, 0, 0]
             transaction_actor(owner)
+            assert [model.objects.count() for model in private] == [1, 1, 1]
+            with pytest.raises(DatabaseError), transaction.atomic():
+                ProviderAccount.objects.create(
+                    household=another_home.household, member=another_home, host_id="urn:uuid:other"
+                )
             assert Resource.objects.count() == 10
             assert FileObject.objects.count() == 1
             assert TelegramChat.objects.count() == 1

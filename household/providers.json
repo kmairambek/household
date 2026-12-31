@@ -1,0 +1,16 @@
+{
+  "api.openai.com": {
+    "name": "OpenAI",
+    "training": "opt_in",
+    "retention_days": 30,
+    "url": "https://developers.openai.com/api/docs/guides/your-data",
+    "checked": "2026-12-31"
+  },
+  "api.anthropic.com": {
+    "name": "Anthropic",
+    "training": "opt_in",
+    "retention_days": 30,
+    "url": "https://privacy.claude.com/en/articles/7996885-how-long-do-you-store-my-organization-s-data",
+    "checked": "2026-12-31"
+  }
+}

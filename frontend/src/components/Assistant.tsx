@@ -14,9 +14,10 @@ import {
 } from "lucide-react";
 import { APIError, api, newKey } from "../api";
 import { errorText, formatDate } from "../utils";
-import type { State, Receipt, Resource, TypeDef } from "../types";
+import type { CloudRequest, State, Receipt, Resource, TypeDef } from "../types";
 import { Icon } from "./ui";
 import { VoiceInput } from "./VoiceInput";
+import { PolicyNote, SentRequest } from "./SentRequest";
 
 export type AssistantStatus = { busy: boolean; unread: boolean };
 
@@ -56,6 +57,7 @@ export function Assistant({
     text: string;
     page: string | null;
   } | null>(null);
+  const [waiting, setWaiting] = useState<CloudRequest | null>(null);
   const [stage, setStage] = useState<AgentStage>("waiting");
   const stream = useRef<AbortController | null>(null);
   const [busy, setBusy] = useState(false);
@@ -83,7 +85,7 @@ export function Assistant({
     priority: 10,
     text: t("assistant.send_message"),
     enabled: Boolean(
-      state.agent.enabled && draft.trim() && !busy && !voiceBusy,
+      state.agent.enabled && draft.trim() && !busy && !voiceBusy && !waiting,
     ),
     busy,
     onClick: () => formRef.current?.requestSubmit(),
@@ -119,16 +121,18 @@ export function Assistant({
   }, [busy]);
   useEffect(() => {
     if (open) end.current?.scrollIntoView({ block: "nearest" });
-  }, [messages, busy, open]);
-  const send = async (e: FormEvent) => {
-    e.preventDefault();
+  }, [messages, busy, open, waiting]);
+  // Approving repeats the same request with the same key, so it can never be applied twice.
+  const send = async (approve?: { id: string; rest: boolean }) => {
     const text = draft.trim();
     if (!text || busy || voiceBusy || !state.agent.enabled) return;
+    if (waiting && !approve) return;
     const req =
       pending?.text === text
         ? pending
         : { key: newKey(), text, page: currentPageKey };
     setPending(req);
+    setWaiting(null);
     setBusy(true);
     setElapsed(0);
     setStage("waiting");
@@ -141,11 +145,24 @@ export function Assistant({
     if (pending?.key !== req.key)
       setMessages((m) => [...m, { role: "user", text }]);
     try {
-      const result = await api<{ message: string; change: Receipt | null }>(
-        "/agent/turn",
-        { message: text, idempotency_key: req.key, current_page_key: req.page },
-      );
+      const result = await api<{
+        message: string;
+        change: Receipt | null;
+        approval?: CloudRequest;
+      }>("/agent/turn", {
+        message: text,
+        idempotency_key: req.key,
+        current_page_key: req.page,
+        ...(approve
+          ? { approve_request: approve.id, approve_rest: approve.rest }
+          : {}),
+      });
       if (!mounted.current) return;
+      if (result.approval) {
+        setWaiting(result.approval);
+        if (!openRef.current) setUnread(true);
+        return;
+      }
       setMessages((m) => [
         ...m,
         {
@@ -339,16 +356,78 @@ export function Assistant({
             {elapsed > 0 ? ` · ${t("voice.seconds", { count: elapsed })}` : ""}
           </div>
         )}
+        {waiting && (
+          <section
+            className="chat-message assistant send-preview"
+            aria-label={t("privacy.preview_title")}
+          >
+            <strong>
+              {t("privacy.preview_asks", { name: waiting.policy.name })}
+            </strong>
+            <p>{t("privacy.preview_nothing_sent")}</p>
+            <details>
+              <summary>
+                {t("privacy.preview_text", {
+                  size: Math.max(1, Math.round(waiting.size / 1024)),
+                })}
+              </summary>
+              <SentRequest request={waiting} />
+            </details>
+            <small>
+              <PolicyNote policy={waiting.policy} />
+            </small>
+            <div className="button-row">
+              <button
+                type="button"
+                className="button primary"
+                onClick={() => void send({ id: waiting.id, rest: false })}
+              >
+                {t("privacy.preview_send")}
+              </button>
+              <button
+                type="button"
+                className="button secondary"
+                onClick={() => void send({ id: waiting.id, rest: true })}
+              >
+                {t("privacy.preview_send_rest")}
+              </button>
+              <button
+                type="button"
+                className="button text"
+                onClick={() => {
+                  setWaiting(null);
+                  setPending(null);
+                  setMessages((current) => [
+                    ...current,
+                    {
+                      role: "assistant",
+                      text: t("privacy.preview_cancelled"),
+                    },
+                  ]);
+                }}
+              >
+                {t("privacy.preview_cancel")}
+              </button>
+            </div>
+          </section>
+        )}
         <div ref={end} />
       </div>
-      <form ref={formRef} className="composer" onSubmit={(e) => void send(e)}>
+      <form
+        ref={formRef}
+        className="composer"
+        onSubmit={(e: FormEvent) => {
+          e.preventDefault();
+          void send();
+        }}
+      >
         <label className="sr-only" htmlFor="assistant-message">
           {t("assistant.message_your_assistant")}
         </label>
         <textarea
           id="assistant-message"
           value={draft}
-          disabled={busy}
+          disabled={busy || Boolean(waiting)}
           onChange={(e) => setDraft(e.target.value)}
           maxLength={4000}
           placeholder={
@@ -387,7 +466,11 @@ export function Assistant({
             className="composer-send"
             aria-label={t("assistant.send_message")}
             disabled={
-              !state.agent.enabled || !draft.trim() || busy || voiceBusy
+              !state.agent.enabled ||
+              !draft.trim() ||
+              busy ||
+              voiceBusy ||
+              Boolean(waiting)
             }
           >
             <Send size={16} />

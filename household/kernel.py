@@ -591,8 +591,11 @@ def undo(actor, change_id, request: UndoRequest):
 
 
 @transaction.atomic
-def describe(actor, cloud=False):
-    from .pages import shown_components
+def describe(actor, cloud=False, layouts=False):
+    """What this person may see. `cloud` leaves out what may not leave the server; `layouts` adds the
+    shared pages, saved queries and reminders for an assistant the person connected themselves."""
+    from .pages import shown_components, uses_sealed
+    from .queries import query_fields
 
     home, actor = transaction_actor(actor)
     output = []
@@ -609,7 +612,7 @@ def describe(actor, cloud=False):
             continue
         # Pages, queries and workflow strings can summarize private data. For cloud
         # context send only safe type schemas, never stored free-form UI narratives.
-        if cloud and obj.kind != "type":
+        if cloud and obj.kind != "type" and (not layouts or obj.kind == "view"):
             continue
         if obj.kind == "relation":
             if not all(
@@ -619,9 +622,14 @@ def describe(actor, cloud=False):
                 continue
         if obj.kind == "edge" and obj.body["relation_key"] in removed_relations:
             continue
+        if cloud and obj.kind == "workflow":
+            if uses_sealed(get_resource(actor, "type", obj.body["type_key"]), {obj.body.get("date_field")}):
+                continue
         if obj.kind == "query":
             try:
-                validate_query(actor, Query.model_validate(obj.body))
+                query = Query.model_validate(obj.body)
+                if uses_sealed(validate_query(actor, query), query_fields(query)) and cloud:
+                    continue
             except KernelError:
                 continue
         # Only the page owner sees free text. Shared static page text is authored by
@@ -630,13 +638,14 @@ def describe(actor, cloud=False):
         if obj.kind == "query":
             item["body"] = Query.model_validate(obj.body).model_dump()
         if obj.kind == "page":
-            item["body"]["components"] = shown_components(actor, item["body"]["components"])
+            item["body"]["components"] = shown_components(actor, item["body"]["components"], cloud)
         output.append(item)
+    # Names of people and of the household never leave the server.
+    named = not cloud
     return {
         "protocol": "household.v1",
         "household": {
-            "id": str(home.id),
-            "name": home.name,
+            **({"id": str(home.id), "name": home.name} if named else {}),
             "version": home.version,
             "cloud_enabled": home.cloud_enabled,
             "cloud_records_enabled": home.cloud_records_enabled,
@@ -644,6 +653,9 @@ def describe(actor, cloud=False):
             "timezone": home.timezone,
             "currency": home.currency,
         },
-        "member": {"id": actor.id, "name": actor.user.first_name or actor.user.username, "role": actor.role},
+        "member": {
+            **({"id": actor.id, "name": actor.user.first_name or actor.user.username} if named else {}),
+            "role": actor.role,
+        },
         "resources": output,
     }
