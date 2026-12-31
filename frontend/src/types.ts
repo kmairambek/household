@@ -89,12 +89,23 @@ export type PageDef = {
     sealed: boolean;
   };
 };
+export type Repeat = {
+  count: number;
+  unit: "hour" | "day" | "week" | "month" | "year";
+  /** On the household's clock, such as "20:00". */
+  time: string | null;
+  /** The date in the entry says when it was done last, or when it is due next. */
+  date_means: "last" | "next";
+  entries: "each" | "newest";
+  until_field: string | null;
+};
 export type ReminderRule = {
   label: string;
   type_key: string;
   date_field: string | null;
   days_before: number;
-  schedule: "date" | "relative" | "weekly" | "yearly";
+  schedule: "date" | "relative" | "weekly" | "yearly" | "every";
+  every?: Repeat | null;
   offset_days: number;
   weekdays: number[];
   recipients: "self" | "adults" | "household";
@@ -218,7 +229,11 @@ export type QueryResult = {
 export type Notice = {
   id: number;
   title: string;
+  /** The name of the reminder that led here. */
+  label?: string;
   due: string;
+  /** What moves a repeating reminder on, for a person who may do it. */
+  action?: "done" | "add" | null;
   read: boolean;
   created_at: string;
   link?: string;

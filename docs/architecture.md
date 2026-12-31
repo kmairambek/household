@@ -66,7 +66,7 @@ and `query_rows` with the same permissions as a cloud model: nothing sealed, and
 - `FileObject`: where the bytes of one saved file are, with its size, kind, scan result and small pictures. The bytes live in a private volume under random names.
 - `FileUpload`: a file being sent in parts by one person. It is removed after 24 hours unless a saved change uses it.
 - `ChangeSet`: immutable-through-API receipts with before/after snapshots, actor, role at commit, source, request digest, idempotency key, and sequential household version. Old-role summaries are redacted after role changes.
-- `Notification`: internal recipient, workflow, source record, date occurrence; no copied private record text.
+- `Notification`: internal recipient, workflow, source record and occurrence (a date, or a date and time); no copied private record text. A repeating reminder keeps no state here: the date is in the entry, and **Done** changes it through the kernel.
 - `AgentTurn`: request digest, state, role-bound reply and result receipt; no saved original prompts. Current-role summaries support recent context on local models.
 - `Webhook`, `WebhookDelivery`: owner-controlled approved destinations, transactionally queued metadata events, durable retries and leases.
 
@@ -80,7 +80,7 @@ All tenant resource/history/inbox/turn/webhook/outbox tables use forced PostgreS
 | records | `create`, `update`, `archive`, `restore`, `link`, `unlink` |
 | query | `save`, read-only query execution |
 | ui | `put_page`, `set_theme`, `arrange_page` for the caller's own view of a page |
-| workflow | `put` for date, relative, weekly and yearly reminders |
+| workflow | `put` for date, relative, weekly, yearly and repeating (`every`) reminders |
 | config | `archive` and `restore` for a collection, page, query, relation or reminder |
 | files | `attach`, `archive` and `restore` for a file beside an entry; a file inside a field changes with the entry |
 | system | describe, history, undo; redo by undoing an undo |
@@ -119,7 +119,7 @@ ChangeSets allow up to 40 operations and 200 KB. Each household has a 10,000-res
 | LangGraph checkpointed conversational agent | Durable bounded turn records and commit recovery, no global transcript or shared household chat memory |
 | Flexible formulas and graph query joins | Explicit scalar predicates, count/sum, typed edges; no arbitrary expressions |
 | Full snapshot restore | Same-actor undo that compares each item with its snapshot; later work on other items does not block it |
-| Broad workflows | Date, relative, weekly and yearly reminders; Telegram and signed metadata delivery; no recursive agent triggers |
+| Broad workflows | Date, relative, weekly, yearly and repeating reminders; Telegram and signed metadata delivery; no recursive agent triggers |
 | Files, voice, web push | Local voice transcription, and photos, videos and files as fields. No model reads files; web push deferred |
 
 The first usable unit is a household-created data type plus records plus a live page plus a reminder. The shipped templates exercise this path without a model. The model adapter uses the same operations for arbitrary supported domains.

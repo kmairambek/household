@@ -323,11 +323,79 @@
             }
           }
         }
-      ],
-      "gap": {
-        "run": 6,
-        "blocked_by": "definition.schedule"
-      }
+      ]
+    },
+    {
+      "id": "bill_until_contract_ends",
+      "want": "Be reminded of the rent three days before each due date, until the contract ends",
+      "operations": [
+        {
+          "op": "schema.put_type",
+          "key": "bill",
+          "definition": {
+            "label": "Bill",
+            "plural": "Bills",
+            "title_field": "title",
+            "fields": [
+              {
+                "key": "title",
+                "label": "Title",
+                "kind": "text",
+                "required": true
+              },
+              {
+                "key": "due",
+                "label": "Due",
+                "kind": "date"
+              },
+              {
+                "key": "ends",
+                "label": "Contract ends",
+                "kind": "date"
+              }
+            ]
+          }
+        },
+        {
+          "op": "workflow.put",
+          "key": "rent",
+          "definition": {
+            "label": "Rent",
+            "type_key": "bill",
+            "date_field": "due",
+            "schedule": "every",
+            "every": {
+              "count": 1,
+              "unit": "month",
+              "date_means": "next",
+              "until_field": "ends"
+            },
+            "days_before": 3
+          }
+        }
+      ]
+    },
+    {
+      "id": "nothing_written_down",
+      "want": "Be reminded in the evening when nobody wrote down any spending today",
+      "operations": [
+        {
+          "op": "workflow.put",
+          "key": "write",
+          "definition": {
+            "label": "Write down today's spending",
+            "type_key": "expense",
+            "date_field": "date",
+            "schedule": "every",
+            "every": {
+              "count": 1,
+              "unit": "day",
+              "time": "21:00",
+              "entries": "newest"
+            }
+          }
+        }
+      ]
     },
     {
       "id": "second_budget",

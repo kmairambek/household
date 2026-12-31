@@ -1102,6 +1102,79 @@
       "title": "Query",
       "type": "object"
     },
+    "Repeat": {
+      "additionalProperties": false,
+      "description": "How often a reminder comes back, counted from a date in the entry.",
+      "properties": {
+        "count": {
+          "default": 1,
+          "maximum": 366,
+          "minimum": 1,
+          "title": "Count",
+          "type": "integer"
+        },
+        "unit": {
+          "enum": [
+            "hour",
+            "day",
+            "week",
+            "month",
+            "year"
+          ],
+          "title": "Unit",
+          "type": "string"
+        },
+        "time": {
+          "anyOf": [
+            {
+              "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Time"
+        },
+        "date_means": {
+          "default": "last",
+          "enum": [
+            "last",
+            "next"
+          ],
+          "title": "Date Means",
+          "type": "string"
+        },
+        "entries": {
+          "default": "each",
+          "enum": [
+            "each",
+            "newest"
+          ],
+          "title": "Entries",
+          "type": "string"
+        },
+        "until_field": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z][a-z0-9_]{0,63}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Until Field"
+        }
+      },
+      "required": [
+        "unit"
+      ],
+      "title": "Repeat",
+      "type": "object"
+    },
     "SetTheme": {
       "additionalProperties": false,
       "properties": {
@@ -1327,10 +1400,22 @@
             "date",
             "relative",
             "weekly",
-            "yearly"
+            "yearly",
+            "every"
           ],
           "title": "Schedule",
           "type": "string"
+        },
+        "every": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Repeat"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "offset_days": {
           "default": 0,

@@ -4,6 +4,7 @@
 uv run python scripts/eval_assistant.py --model qwen3:4b                    # dashboards
 uv run python scripts/eval_assistant.py --model qwen3:4b --suite purposes   # new collections
 uv run python scripts/eval_assistant.py --model qwen3:4b --suite fields     # people, links, tags, limits, files
+uv run python scripts/eval_assistant.py --model qwen3:4b --suite reminders
 Uses the production intent, model, compiler, and kernel path. No model responses are mocked.
 """
 
@@ -24,7 +25,9 @@ def main():
     parser.add_argument("--model", default="qwen3:4b")
     parser.add_argument("--endpoint", default="http://127.0.0.1:11434/v1")
     parser.add_argument(
-        "--suite", default="dashboards", choices=["dashboards", "purposes", "unseen", "fields"]
+        "--suite",
+        default="dashboards",
+        choices=["dashboards", "purposes", "unseen", "fields", "reminders"],
     )
     parser.add_argument("--case", type=int, action="append")
     parser.add_argument("--output", type=Path)
@@ -67,6 +70,8 @@ def main():
 
         if args.suite == "fields":
             from tests.evals.field_support import CASES, PEOPLE, assert_shape, seed_operations
+        elif args.suite == "reminders":
+            from tests.evals.reminder_support import CASES, assert_shape, seed_operations
         elif args.suite != "dashboards":
             from tests.evals.purpose_support import CASES, UNSEEN, assert_shape, seed_operations
 

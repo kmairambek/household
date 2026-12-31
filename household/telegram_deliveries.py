@@ -18,7 +18,7 @@ from household_sdk.contracts import Contract
 
 from .accounts import require_owner
 from .integrations import set_scope
-from .kernel import KernelError, field_visible, serialize, transaction_actor
+from .kernel import KernelError, transaction_actor
 from .models import (
     Household,
     Member,
@@ -34,7 +34,7 @@ from .observability import log_event
 from .telegram_auth import decrypt, enabled, new_token, rate_budget, require_enabled
 from .telegram_client import TelegramError, app_buttons, send_message
 from .telegram_messages import bot_locale, message
-from .workflows import local_today, occurrence_for, record_visible
+from .workflows import local_today, reminder_for, repeats
 
 
 def after_quiet(home, start=22, end=8, now=None):
@@ -73,36 +73,16 @@ def reminder_view(note, actor):
         if workflow
         else None
     )
-    if (
-        not all([record, workflow, typ, author])
-        or not record_visible(actor, record, typ)
-        or not record_visible(author, record, typ)
-    ):
+    found = (
+        reminder_for(actor, author, workflow, record, typ, note.occurrence)
+        if all([record, workflow, typ, author])
+        else None
+    )
+    if not found:
         return None
-    body = workflow.body
-    if (
-        body["type_key"] != typ.key
-        or body["recipients"] == "self"
-        and actor.pk != author.pk
-        or body["recipients"] == "adults"
-        and actor.role not in {"owner", "adult"}
-    ):
-        return None
-    field = next((field for field in typ.body["fields"] if field["key"] == body.get("date_field")), None)
-    if body.get("schedule", "date") != "weekly" and (
-        not field
-        or not field_visible(actor, field, record.owner_id)
-        or not field_visible(author, field, record.owner_id)
-    ):
-        return None
-    # Re-check the occurrence after edits to reminder dates or schedules.
-    from datetime import date
-
-    if occurrence_for(body, record, date.fromisoformat(note.occurrence)) != date.fromisoformat(
-        note.occurrence
-    ):
-        return None
-    view = serialize(actor, record, record_type=typ)["body"]["data"]
+    body, field = workflow.body, found["field"]
+    # A diary's reminder says what its author called it, so it is only for the people it was meant for.
+    named = bool(repeats(body) and repeats(body)["entries"] == "newest")
     title_field = next(field for field in typ.body["fields"] if field["key"] == typ.body["title_field"])
     public = (
         record.body.get("visibility") == "household"
@@ -111,13 +91,20 @@ def reminder_view(note, actor):
         and title_field.get("read", "household") == "household"
         and not title_field.get("sealed")
         and (field is None or field.get("read", "household") == "household" and not field.get("sealed"))
+        and (not named or body["recipients"] == "household")
     )
     return {
-        "title": str(view.get(typ.body["title_field"], typ.body["label"])),
+        "title": str(found["title"]),
         "public": public,
         "record_key": record.key,
-        "due": note.occurrence,
+        "due": note.occurrence.replace("T", " ")[:16],
+        "action": found["action"],
     }
+
+
+def reminder_time(home, occurrence):
+    """Quiet hours hold back a reminder for a day. One for a chosen hour comes when it was asked for."""
+    return timezone.now() if "T" in occurrence else after_quiet(home)
 
 
 def enqueue_notification(note):
@@ -142,7 +129,11 @@ def enqueue_notification(note):
         channel="telegram_dm",
         chat_id=account.dm_chat_id,
         event_key="reminder:" + str(note.pk),
-        defaults={"notification": note, "recipient": actor, "available_at": after_quiet(actor.household)},
+        defaults={
+            "notification": note,
+            "recipient": actor,
+            "available_at": reminder_time(actor.household, note.occurrence),
+        },
     )
 
 
@@ -230,7 +221,14 @@ def tenant_payload(row, home):
             return None
         return {
             "text": message("reminder", locale=locale, title=view["title"], due=view["due"]),
-            "buttons": app_buttons(f"rec_{home.pk}_{view['record_key']}", message("open", locale=locale)),
+            "buttons": [
+                *(
+                    [[{"text": message("done", locale=locale), "callback_data": f"done:{note.pk}"}]]
+                    if view["action"] == "done"
+                    else []
+                ),
+                *app_buttons(f"rec_{home.pk}_{view['record_key']}", message("open", locale=locale)),
+            ],
         }
     binding = TelegramChat.objects.filter(
         pk=row.binding_id, household=home, chat_id=row.chat_id, revoked_at=None
@@ -264,7 +262,7 @@ def tenant_payload(row, home):
             return None
         seen, titles, private = set(), [], 0
         notes = (
-            Notification.objects.filter(household=home, occurrence=row.payload["date"])
+            Notification.objects.filter(household=home, occurrence__startswith=row.payload["date"])
             .select_related("recipient__user", "recipient__household")
             .order_by("pk")[:2001]
         )
@@ -337,8 +335,12 @@ def send_tenant(row_id, home_id, lease, runner):
                 if row.binding_id
                 else None
             )
-            available = after_quiet(
-                home, binding.quiet_start if binding else 22, binding.quiet_end if binding else 8
+            available = (
+                reminder_time(home, row.notification.occurrence)
+                if row.notification_id
+                else after_quiet(
+                    home, binding.quiet_start if binding else 22, binding.quiet_end if binding else 8
+                )
             )
             if available > timezone.now():
                 row.status, row.available_at, row.attempts = "retry", available, row.attempts - 1

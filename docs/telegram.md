@@ -114,6 +114,13 @@ blocks recording, send the voice message to the bot instead. Group free text/voi
 Photos and videos show inside the Mini App. Downloads and PDF files open in the phone's browser,
 because Telegram cannot save files itself. Files sent to the bot chat are not saved yet.
 
+A reminder that repeats has a **Done** button. It writes the date into the entry, exactly like the button
+in the app, and answers with the date of the next reminder. It works only for the person who got the message,
+and only while they may change the entry.
+
+Reminders with a chosen time of day, such as every 8 hours or daily at 21:00, arrive at that time, also
+during quiet hours. All others wait until quiet hours end.
+
 Personal reminders use the recipient's current permissions and language. A bound group gets
 one digest per household-local day, by default at 08:00. Default quiet hours are 22:00–08:00.
 Delivery rechecks permissions and current linkage before dispatch, retries transient failures

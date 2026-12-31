@@ -66,6 +66,28 @@
       ]
     },
     {
+      "id": "renewed_every_year",
+      "want": "Be reminded a month before an insurance ends, again each year after renewing it",
+      "operations": [
+        {
+          "op": "workflow.put",
+          "key": "renew",
+          "definition": {
+            "label": "Renew",
+            "type_key": "document",
+            "date_field": "expires",
+            "schedule": "every",
+            "every": {
+              "count": 1,
+              "unit": "year",
+              "date_means": "next"
+            },
+            "days_before": 30
+          }
+        }
+      ]
+    },
+    {
       "id": "small_pdf",
       "want": "Attach a small PDF",
       "upload": {

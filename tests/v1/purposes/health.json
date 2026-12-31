@@ -321,11 +321,104 @@
             }
           }
         }
-      ],
-      "gap": {
-        "run": 6,
-        "blocked_by": "definition.schedule"
-      }
+      ]
+    },
+    {
+      "id": "course_with_an_end",
+      "want": "Be reminded of an antibiotic every 8 hours until the last day of the course",
+      "operations": [
+        {
+          "op": "schema.put_type",
+          "key": "medicine",
+          "definition": {
+            "label": "Medicine",
+            "plural": "Medicines",
+            "title_field": "title",
+            "policy": {
+              "read": "adults",
+              "write": "adults"
+            },
+            "fields": [
+              {
+                "key": "title",
+                "label": "Title",
+                "kind": "text",
+                "required": true
+              },
+              {
+                "key": "taken",
+                "label": "Last taken",
+                "kind": "datetime"
+              },
+              {
+                "key": "ends",
+                "label": "Last day",
+                "kind": "date"
+              }
+            ]
+          }
+        },
+        {
+          "op": "workflow.put",
+          "key": "antibiotic",
+          "definition": {
+            "label": "Antibiotic",
+            "type_key": "medicine",
+            "date_field": "taken",
+            "schedule": "every",
+            "every": {
+              "count": 8,
+              "unit": "hour",
+              "until_field": "ends"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "weekly_measurement",
+      "want": "Be reminded at eight in the morning when nothing was measured for a week",
+      "operations": [
+        {
+          "op": "workflow.put",
+          "key": "measure",
+          "definition": {
+            "label": "Measure",
+            "type_key": "measurement",
+            "date_field": "measured",
+            "schedule": "every",
+            "every": {
+              "count": 1,
+              "unit": "week",
+              "time": "08:00",
+              "entries": "newest"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "yearly_dose",
+      "want": "Be reminded of a flu vaccination each year, two weeks before it is due",
+      "operations": [
+        {
+          "op": "workflow.put",
+          "key": "flu",
+          "definition": {
+            "label": "Vaccination",
+            "type_key": "vaccine",
+            "date_field": "next_dose",
+            "schedule": "every",
+            "every": {
+              "count": 1,
+              "unit": "year",
+              "date_means": "next",
+              "entries": "each"
+            },
+            "days_before": 14
+          }
+        }
+      ]
     },
     {
       "id": "rename_field",

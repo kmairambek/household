@@ -283,11 +283,71 @@
             }
           }
         }
-      ],
-      "gap": {
-        "run": 6,
-        "blocked_by": "definition.schedule"
-      }
+      ]
+    },
+    {
+      "id": "feed_every_four_hours",
+      "want": "Be reminded to feed a puppy every 4 hours",
+      "operations": [
+        {
+          "op": "schema.put_type",
+          "key": "puppy",
+          "definition": {
+            "label": "Puppy",
+            "plural": "Puppies",
+            "title_field": "title",
+            "fields": [
+              {
+                "key": "title",
+                "label": "Name",
+                "kind": "text",
+                "required": true
+              },
+              {
+                "key": "fed",
+                "label": "Last fed",
+                "kind": "datetime"
+              }
+            ]
+          }
+        },
+        {
+          "op": "workflow.put",
+          "key": "feed",
+          "definition": {
+            "label": "Feed",
+            "type_key": "puppy",
+            "date_field": "fed",
+            "schedule": "every",
+            "every": {
+              "count": 4,
+              "unit": "hour"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "fertilise_every_two_weeks",
+      "want": "Be reminded to fertilise each plant two weeks after the last time",
+      "operations": [
+        {
+          "op": "workflow.put",
+          "key": "fertilise",
+          "definition": {
+            "label": "Fertilise",
+            "type_key": "plant",
+            "date_field": "watered",
+            "schedule": "every",
+            "every": {
+              "count": 2,
+              "unit": "week",
+              "date_means": "last",
+              "entries": "each"
+            }
+          }
+        }
+      ]
     },
     {
       "id": "share_setup",

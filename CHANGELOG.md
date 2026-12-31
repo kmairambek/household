@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+**Reminders that repeat.** A reminder can come back every few hours, days, weeks, months or years, at a
+chosen time and until a chosen date. **Done**, in the app and in Telegram, writes the date into the entry and
+moves the next reminder on; it can be undone. If the server was off, one reminder arrives instead of many. A
+diary can remind when nothing new was written. The assistant can set all of this up from a sentence.
+
 **Photos, videos and files.** A collection can have a field for photos, videos, sound recordings, PDF or
 text files, up to 500 MB each. iPhone photos work. Large files go in parts and continue after a lost
 connection. Pictures open inside the app, videos play before they are fully loaded, and a page can show

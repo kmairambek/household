@@ -53,5 +53,14 @@
   "visible_adults": "Only adults can see it.",
   "visible_private": "Only you can see it.",
   "account_connected": "Your account is connected. You can close this page.",
-  "preview_required": "Your messages would go to a cloud model, and you asked to see the exact text first. Open the app to send this, or turn the preview off in Connections."
+  "preview_required": "Your messages would go to a cloud model, and you asked to see the exact text first. Open the app to send this, or turn the preview off in Connections.",
+  "done": "Done",
+  "reminder_done": "Marked a reminder as done",
+  "reminder_done_next": "Done: {title}. Next reminder: {due}.",
+  "reminder_done_last": "Done: {title}. No more reminders are planned.",
+  "reminder_moved": "This reminder was already done or changed.",
+  "forbidden": "You cannot change this entry. Ask an adult in your household.",
+  "last_time": "Last done",
+  "next_time": "Next time",
+  "reminder_new_field": "I added the field “{field}”. Fill it in for each entry that needs a reminder; entries without it are left alone."
 }

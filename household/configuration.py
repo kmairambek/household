@@ -216,11 +216,17 @@ def check_page(actor, definition: PageDef):
 def check_workflow(actor, definition: WorkflowDef):
     typ = get_resource(actor, "type", definition.type_key)
     require_read(actor, typ)
-    field = next((f for f in typ.body["fields"] if f["key"] == definition.date_field), None)
-    if definition.schedule != "weekly" and (
-        not field or field["kind"] != "date" or not field_visible(actor, field, typ.owner_id)
-    ):
-        fail("invalid_workflow", "Reminders need a visible date field")
+    every = definition.every
+    kinds = ("date",) if not every else ("datetime",) if every.unit == "hour" else ("date", "datetime")
+    needed = {definition.date_field: kinds} if definition.schedule != "weekly" else {}
+    if every and every.until_field:
+        needed[every.until_field] = ("date",)
+    for key, allowed in needed.items():
+        field = next((f for f in typ.body["fields"] if f["key"] == key), None)
+        if not field or field["kind"] not in allowed or not field_visible(actor, field, typ.owner_id):
+            if every and every.unit == "hour" and field and field["kind"] == "date":
+                fail("workflow_time", "A reminder that repeats by the hour needs a field with date and time")
+            fail("invalid_workflow", "Reminders need a visible date field")
 
 
 class Everyone:

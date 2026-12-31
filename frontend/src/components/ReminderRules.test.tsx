@@ -1,4 +1,10 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 import { api } from "../api";
 import { applyLocale } from "../i18n";
@@ -56,6 +62,136 @@ it("creates a reminder before a date without the assistant", async () => {
       },
     },
   ]);
+});
+it("repeats every few days from the last time, and by the hour only with a clock", async () => {
+  const timed: Resource<TypeDef> = {
+    ...dated,
+    body: {
+      ...dated.body,
+      fields: [
+        ...dated.body.fields,
+        { ...type.body.fields[0], key: "last", label: "Last", kind: "date" },
+        {
+          ...type.body.fields[0],
+          key: "taken",
+          label: "Taken",
+          kind: "datetime",
+        },
+      ],
+    },
+  };
+  const mutate = vi.fn().mockResolvedValue(undefined);
+  render(
+    <ReminderRules state={{ ...state, resources: [timed] }} mutate={mutate} />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "New reminder" }));
+  const set = (label: string, value: string) =>
+    fireEvent.change(screen.getByLabelText(label), { target: { value } });
+  const definition = () => mutate.mock.calls.at(-1)![0][0].definition;
+  set("Name", "Water");
+  set("When", "every");
+  set("Repeat every", "3");
+  set("Hours, days or longer", "day");
+  set("Which date", "last");
+  set("Time of day (optional)", "20:00");
+  set("Until", "due");
+  // Notice that is as long as the pause itself would never stop.
+  expect(screen.getByLabelText("Days of notice")).toHaveAttribute("max", "2");
+  fireEvent.click(screen.getByRole("button", { name: "Save reminder" }));
+  await waitFor(() => expect(mutate).toHaveBeenCalledOnce());
+  expect(definition()).toMatchObject({
+    schedule: "every",
+    date_field: "last",
+    days_before: 0,
+    every: {
+      count: 3,
+      unit: "day",
+      time: "20:00",
+      date_means: "last",
+      entries: "each",
+      until_field: "due",
+    },
+  });
+
+  fireEvent.click(screen.getByRole("button", { name: "New reminder" }));
+  set("Name", "Pill");
+  set("When", "every");
+  set("Repeat every", "8");
+  set("Hours, days or longer", "hour");
+  expect(screen.getByLabelText("Which date")).toHaveValue("taken");
+  expect(
+    within(screen.getByLabelText("Which date")).queryByText("Last"),
+  ).toBeNull();
+  expect(screen.queryByLabelText("Time of day (optional)")).toBeNull();
+  expect(screen.queryByLabelText("Days of notice")).toBeNull();
+  set("Which entries", "newest");
+  expect(screen.queryByLabelText("This date says")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Save reminder" }));
+  await waitFor(() => expect(mutate).toHaveBeenCalledTimes(2));
+  expect(definition()).toMatchObject({
+    date_field: "taken",
+    every: { count: 8, unit: "hour", time: null, entries: "newest" },
+  });
+
+  // Back to an ordinary reminder, nothing of the repetition stays behind.
+  fireEvent.click(screen.getByRole("button", { name: "New reminder" }));
+  set("Name", "Return it");
+  set("When", "every");
+  set("When", "date");
+  fireEvent.click(screen.getByRole("button", { name: "Save reminder" }));
+  await waitFor(() => expect(mutate).toHaveBeenCalledTimes(3));
+  expect(definition()).toMatchObject({ schedule: "date", every: null });
+});
+it("says in words how a reminder repeats", () => {
+  const every = {
+    count: 1,
+    unit: "week",
+    time: null,
+    date_means: "next",
+    entries: "each",
+    until_field: null,
+  };
+  const rule = (key: string, values: object) => ({
+    kind: "workflow",
+    key,
+    owner_id: 1,
+    body: {
+      label: key,
+      type_key: "books",
+      schedule: "every",
+      date_field: "due",
+      days_before: 0,
+      offset_days: 0,
+      weekdays: [],
+      recipients: "household",
+      enabled: true,
+      every: { ...every, ...values },
+    },
+  });
+  render(
+    <ReminderRules
+      state={{
+        ...state,
+        resources: [
+          dated,
+          rule("a", {}),
+          rule("b", {
+            count: 3,
+            unit: "day",
+            date_means: "last",
+            time: "20:00",
+          }),
+          rule("c", { entries: "newest", date_means: "last" }),
+        ],
+      }}
+      mutate={vi.fn()}
+    />,
+  );
+  expect(screen.getByText(/· every week from Due on ·/)).toBeVisible();
+  expect(screen.getByText(/· every 3 days at 20:00 after Due ·/)).toBeVisible();
+  expect(
+    screen.getByText(/· every week when nothing new was added ·/),
+  ).toBeVisible();
 });
 it("offers only weekdays for a collection without dates, and pauses a rule", async () => {
   const mutate = vi.fn().mockResolvedValue(undefined);

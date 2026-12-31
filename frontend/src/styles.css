@@ -3017,6 +3017,16 @@ html[dir="rtl"] .assistant-panel {
 .reminder-rules {
   margin-top: 18px;
 }
+.repeat-step {
+  display: grid;
+  grid-template-columns: 6em minmax(0, 1fr);
+  align-items: end;
+  gap: 8px;
+}
+.repeat-about {
+  grid-column: 1 / -1;
+  margin: 0;
+}
 @media (max-width: 650px) {
   .field-rows li {
     grid-template-columns: minmax(0, 1fr);

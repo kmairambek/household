@@ -35,7 +35,8 @@ from .observability import (
     observe_request,
     request_context,
 )
-from .workflows import notifications
+from .telegram_messages import message
+from .workflows import finish, notifications
 
 
 class APIBoundary:
@@ -376,6 +377,14 @@ def read_notification(request: Request, notification_id: int):
     ).update(read=True):
         fail("not_found", "Notification not found", 404)
     return {"ok": True}
+
+
+@api.post("/api/notifications/{notification_id}/done")
+@db_endpoint
+@transaction.atomic
+def finish_notification(request: Request, notification_id: int):
+    _, actor = transaction_actor(actor_for(request))
+    return finish(actor, notification_id, message("reminder_done", locale=resolve_locale(actor)))
 
 
 @api.post("/api/agent/turn")

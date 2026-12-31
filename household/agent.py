@@ -46,6 +46,7 @@ from .planning import (
     validate_intent,
 )
 from .references import people_for_model, resolve_names, say_names, with_names
+from .reminder_drafts import ReminderDraft, reminder_context, reminder_schema
 from .telegram_messages import message as text_for
 
 
@@ -93,6 +94,8 @@ def resolve_intent(message, context, locale, info, ask=None):
     # A making word without any part of the app: "Track our runs", not "Use dark mode". It starts
     # something new unless the model recognises a change to something that exists.
     starts_or_changes = intent == "build" and not names_configuration(message, locale)
+    if intent == "remind" and info["simulator"]:
+        return "build"
     if info["simulator"] or intent != "unknown" and not starts_or_changes:
         return intent
     if starts_or_changes and not any(r["kind"] == "type" for r in context["resources"]):
@@ -156,7 +159,7 @@ def keep_hidden(plan, types):
 @transaction.atomic
 def occupied_keys(actor):
     _, actor = transaction_actor(actor)
-    return set(resources(actor).filter(kind__in=["type", "page"]).values_list("key", flat=True))
+    return set(resources(actor).filter(kind__in=["type", "page", "workflow"]).values_list("key", flat=True))
 
 
 def audience_note(plan, types, locale):
@@ -773,9 +776,9 @@ def run_turn(
 
         intent = resolve_intent(message, context, locale, info, ask)
         draft_turn = page_draft_request(message, context, intent, locale) and not info["simulator"]
+        if (draft_turn or intent == "remind") and (glossary := bundled_phrases("glossary")):
+            system += "Words people use: " + "; ".join(glossary) + ". "
         if draft_turn:
-            if glossary := bundled_phrases("glossary"):
-                system += "Words people use: " + "; ".join(glossary) + ". "
             system += "Return a PageDraft. Use page_key home for the homepage, or the current_page_key for 'this page'. Preserve existing blocks unless a replacement is requested. Implement every requested part: declare new entities in new_types and each page section in blocks. The compiler derives queries and operation order. Every data block needs type_key. For a swipeable layout, give at least two related blocks the SAME rail key; otherwise omit rail. Use null for optional settings you do not need. rail is a SHARED GROUP name, never an individual block id. "
         query_results = []
         recent = (
@@ -785,8 +788,12 @@ def run_turn(
         )
         prompt_data = {
             "request": message,
-            "application_context": compact_context(context) if draft_turn else context,
-            "previous_assistant_summaries": [] if draft_turn else recent,
+            "application_context": compact_context(context)
+            if draft_turn
+            else reminder_context(context)
+            if intent == "remind"
+            else context,
+            "previous_assistant_summaries": [] if draft_turn or intent == "remind" else recent,
         }
         messages = [
             {"role": "system", "content": system},
@@ -799,6 +806,8 @@ def run_turn(
             schema = (
                 PageDraft.model_json_schema()
                 if draft_turn
+                else reminder_schema(context)
+                if intent == "remind"
                 else generation_schema(
                     Plan.model_json_schema(),
                     context,
@@ -885,6 +894,24 @@ def run_turn(
                     draft = PageDraft.model_validate_json(raw)
                     try:
                         plan = Plan.model_validate(draft.to_plan(trusted_context, occupied_keys(actor)))
+                    except ValueError as error:
+                        fail("invalid_plan", str(error), 422)
+                elif intent == "remind":
+                    draft = ReminderDraft.model_validate_json(raw)
+                    if draft.type_key is None:
+                        # Nothing saved here is about this, so it starts with a place to keep it.
+                        intent, prompt_data["application_context"] = "create_space", context
+                        messages = messages[:2]
+                        continue
+                    try:
+                        plan = Plan.model_validate(
+                            draft.to_plan(
+                                full_types,
+                                {r["key"] for r in context["resources"] if r["kind"] == "workflow"},
+                                occupied_keys(actor),
+                                locale,
+                            )
+                        )
                     except ValueError as error:
                         fail("invalid_plan", str(error), 422)
                 elif intent == "create_space" and not info["simulator"]:

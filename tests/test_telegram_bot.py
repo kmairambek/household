@@ -1,16 +1,18 @@
 """Inbox processing, simulator writes and review-before-run voice commands."""
 
 import json
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 
 import httpx
 import pytest
 from django.utils import timezone
+from test_repeats import start
 from test_telegram_identity import linked, telegram_settings  # noqa: F401
 
 from household.models import (
     AgentTurn,
     ChangeSet,
+    Notification,
     NotificationDelivery,
     Resource,
     TelegramAccount,
@@ -22,6 +24,8 @@ from household.models import (
 )
 from household.telegram_auth import decrypt, new_token
 from household.telegram_bot import capture_update, poll_updates, process_updates
+from household.telegram_deliveries import tenant_payload
+from household.workflows import run_for_household
 
 
 @pytest.fixture
@@ -225,3 +229,43 @@ def test_failed_inbox_has_lease_backoff_and_erases_final_payload(owner, monkeypa
         assert row.last_error == "telegram_processing_failed"
         TelegramUpdate.objects.filter(pk=16).update(available_at=timezone.now() - timedelta(seconds=1))
     assert row.status == "failed" and row.payload_encrypted == ""
+
+
+def test_the_done_button_moves_a_repeating_reminder_on(owner, another_home, telegram_transport, monkeypatch):
+    now = datetime(2026, 1, 5, 23, 30, tzinfo=UTC)
+    monkeypatch.setattr(timezone, "now", lambda: now)
+    owner.household.timezone = "UTC"
+    owner.household.save(update_fields=["timezone"])
+    account, other = linked(owner), linked(another_home, 11111111)
+    TelegramAccount.objects.update(language_code="en")
+    repeat = {"count": 1, "unit": "day", "time": "22:15"}
+    start(owner, {"fern": {"last": "2026-01-04"}, "rose": {"last": "2026-01-05"}}, repeat)
+    changes = ChangeSet.objects.count()
+    assert run_for_household(owner) == 1
+    note = Notification.objects.get()
+    # Somebody chose quarter past ten, so quiet hours do not hold it back.
+    payload = tenant_payload(NotificationDelivery.objects.get(available_at__lte=now), owner.household)
+    assert payload["text"] == "Reminder · fern · 2026-01-05 22:15"
+    [[button], *_] = payload["buttons"]
+    assert button == {"text": "Done", "callback_data": f"done:{note.pk}"}
+
+    seen = []
+
+    def press(number, person):
+        chat = {"id": person.telegram_id, "type": "private"}
+        query = {"id": "q", "from": {"id": person.telegram_id}, "data": button["callback_data"]}
+        capture_update({"update_id": number, "callback_query": {**query, "message": {"chat": chat}}})
+        # The column default keeps the real clock, which is later than the one in this test.
+        TelegramUpdate.objects.filter(pk=number).update(available_at=now)
+        process_updates()
+        # Their keys are random, so the new reply is the one that was not there before.
+        [*new] = NotificationDelivery.objects.filter(channel="telegram_reply").exclude(pk__in=seen)
+        seen.extend(reply.pk for reply in new)
+        return [decrypt(reply.payload_encrypted)["text"] for reply in new]
+
+    assert press(20, other) == [] and ChangeSet.objects.count() == changes
+    assert press(21, account) == ["Done: fern. Next reminder: 2026-01-06 22:15."]
+    assert ChangeSet.objects.count() == changes + 1
+    assert ChangeSet.objects.order_by("-version").first().source == "telegram"
+    assert press(22, account) == ["This reminder was already done or changed."]
+    assert ChangeSet.objects.count() == changes + 1

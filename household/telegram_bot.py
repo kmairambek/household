@@ -20,6 +20,7 @@ from .kernel import KernelError, fail, transaction_actor
 from .models import (
     Household,
     Member,
+    Notification,
     NotificationDelivery,
     TelegramAccount,
     TelegramChat,
@@ -41,6 +42,7 @@ from .telegram_auth import (
 )
 from .telegram_client import TelegramError, api_call, app_buttons, download_audio
 from .telegram_messages import bot_locale, message
+from .workflows import finish
 
 
 def actor_id(update):
@@ -372,6 +374,48 @@ def voice_review(update, account, audio, runner):
         )
 
 
+def answer(callback_id, runner):
+    """Stops the button from spinning. The reply itself follows as a message."""
+    if isinstance(callback_id, str) and len(callback_id) <= 200:
+        try:
+            runner.run(api_call("answerCallbackQuery", {"callback_query_id": callback_id}))
+        except TelegramError:
+            pass
+
+
+def reminder_done(update, account, note_id, callback_id, runner):
+    """The Done button under a reminder. The person, their household and their rights are looked up again."""
+    answer(callback_id, runner)
+    for home_id in Member.objects.filter(
+        user=account.user, is_active=True, household__deleted_at=None
+    ).values_list("household_id", flat=True):
+        with transaction.atomic():
+            set_scope(home_id)
+            note = Notification.objects.filter(
+                pk=note_id, household_id=home_id, recipient__user=account.user
+            ).first()
+            if note is None:
+                continue
+            _, actor = transaction_actor(
+                Member.objects.select_related("user", "household").get(pk=note.recipient_id)
+            )
+            locale = bot_locale(account, actor)
+            try:
+                with transaction.atomic():
+                    done = finish(actor, note.pk, message("reminder_done", locale=locale), "telegram")
+                text = message(
+                    "reminder_done_next" if done["next"] else "reminder_done_last",
+                    locale=locale,
+                    title=done["title"],
+                    due=(done["next"] or "").replace("T", " ")[:16],
+                )
+            except KernelError as error:
+                if error.code not in {"reminder_moved", "forbidden"}:
+                    raise
+                text = message(error.code, locale=locale)
+            return queue_reply(update, actor, text, telegram_account_id=account.pk)
+
+
 def callback(update, data, runner):
     sender = data.get("from", {}).get("id")
     chat = data.get("message", {}).get("chat", {})
@@ -392,6 +436,8 @@ def callback(update, data, runner):
     if not account:
         return
     command, _, token = value.partition(":")
+    if command == "done" and token.isdecimal():
+        return reminder_done(update, account, int(token), data.get("id"), runner)
     if command not in {"confirm", "run", "cancel"}:
         return
     with transaction.atomic():
@@ -440,12 +486,7 @@ def callback(update, data, runner):
             row.payload_encrypted = encrypt(payload)
             row.save(update_fields=["used_at", "payload_encrypted"])
     # Answer promptly before model generation; retries do not execute twice.
-    callback_id = data.get("id")
-    if isinstance(callback_id, str) and len(callback_id) <= 200:
-        try:
-            runner.run(api_call("answerCallbackQuery", {"callback_query_id": callback_id}))
-        except TelegramError:
-            pass
+    answer(data.get("id"), runner)
     if command == "run":
         rate_budget("bot-turn", actor.pk, 12, 60)
         result = run_turn(

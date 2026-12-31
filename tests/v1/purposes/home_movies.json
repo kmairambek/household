@@ -77,6 +77,28 @@
       ]
     },
     {
+      "id": "film_something",
+      "want": "Be reminded to film something when there was no new clip for a month",
+      "operations": [
+        {
+          "op": "workflow.put",
+          "key": "film",
+          "definition": {
+            "label": "Film something",
+            "type_key": "clip",
+            "date_field": "recorded",
+            "schedule": "every",
+            "every": {
+              "count": 1,
+              "unit": "month",
+              "date_means": "last",
+              "entries": "newest"
+            }
+          }
+        }
+      ]
+    },
+    {
       "id": "unlink_collections",
       "want": "Remove a connection between two collections",
       "operations": [

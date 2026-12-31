@@ -18,6 +18,7 @@ from household_sdk.contracts import ICONS, Contract, Key, Label, TypeDef
 
 from .kernel import fail
 from .page_drafts import DraftField, PageDraft, free_key, link_fields, with_own_title  # noqa: F401
+from .reminder_drafts import INSTRUCTION as REMINDER_INSTRUCTION
 from .telegram_messages import message as text_for
 
 
@@ -187,9 +188,13 @@ def intent_for(message, context, locale="en"):
         if table.get("page_places") and table.get("page_place_verbs")
     ):
         return "build"
-    if starts_phrase(text, phrases("read")):
+    if starts_phrase(text, phrases("read")) or starts_phrase(text, phrases("reminder_questions")):
         return "read"
     has_types = any(r["kind"] == "type" for r in context["resources"])
+    asks = [*phrases("reminder_words"), *(p for g in ("build", "add", "update") for p in phrases(g))]
+    if contains_phrase(text, phrases("reminder_words")) and starts_phrase(text, asks):
+        # Without a collection there is nothing yet that a reminder could be about.
+        return "remind" if has_types else "create_space"
     configuration = contains_phrase(text, phrases("configuration")) or page_signal(text, locale)
     if starts_phrase(text, phrases("build")):
         if (
@@ -495,6 +500,8 @@ def phase_instruction(intent, results, has_types=True):
         return f"This turn is read-only because it does not contain a recognized self-contained mutation command. Put a direct, complete answer in reply, not a paraphrase of what the user said. You may read permitted records and answer, but MUST return zero operations for this entire turn, even after reading. For a bare confirmation such as {examples}, explain that no executable plan is pending, no changes were made, and ask for the full concrete command identifying the target and requested change. Do not call the user's message unfinished or ask for another confirmation. For questions about capabilities or a previous reply, answer that question directly and honestly. "
     if intent == "restore_help":
         return "The available tools cannot query archived records. Explain that the user can bring an archived entry back from Removed items, under More. Do not claim to have restored anything. Return zero operations and zero queries. "
+    if intent == "remind":
+        return REMINDER_INSTRUCTION
     if intent == "create_space":
         return "Design one collection for what the person wants to keep, as an AppDraft. Include every detail they mentioned as a field, and a short title field. Choose one stable snake_case key. Declare all record fields with their proper kinds and mark only mandatory fields required. The application binds every view to your declared type and atomically creates the type and page. Views can be table, cards, form, or gallery for a collection with photos or videos in a file field; do not invent filters, query keys, operations or record keys. Include a table and form unless the user asks otherwise. "
     if intent == "read" and results:

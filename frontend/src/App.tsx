@@ -101,6 +101,7 @@ export default function App() {
     error,
     setError,
     toast,
+    setToast,
     busy,
     clearTenant,
     signOut,
@@ -832,6 +833,11 @@ export default function App() {
               setError={setError}
               navigate={navigate}
               mutate={mutate}
+              notify={setToast}
+              onAdd={(key) => {
+                const type = types.find((item) => item.key === key);
+                if (type) setEditing({ type });
+              }}
             />
           )}
           {view === "household" && (

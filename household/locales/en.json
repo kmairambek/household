@@ -59,6 +59,25 @@
     "use",
     "switch"
   ],
+  "reminder_words": [
+    "remind",
+    "reminder",
+    "reminders"
+  ],
+  "reminder_questions": [
+    "remind me what",
+    "remind me which",
+    "remind me when",
+    "remind me where",
+    "remind me how",
+    "remind me who",
+    "remind us what",
+    "remind us which",
+    "remind us when",
+    "remind us where",
+    "remind us how",
+    "remind us who"
+  ],
   "space_nouns": [
     "list",
     "tracker",

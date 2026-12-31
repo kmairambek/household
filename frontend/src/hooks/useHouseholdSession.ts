@@ -472,6 +472,7 @@ export function useHouseholdSession(onReset: () => void) {
     error,
     setError,
     toast,
+    setToast,
     busy,
     clearTenant,
     signOut,

@@ -11,6 +11,21 @@ import pytest
 
 from tests.sample_space import SAMPLE
 
+SETTINGS = {
+    "DJANGO_SETTINGS_MODULE": "config.settings",
+    "DJANGO_DEBUG": "true",
+    "HOUSEHOLD_REGISTRATION": "true",
+}
+
+
+class Address(str):
+    """Where the server listens, with the settings its worker needs."""
+
+    def __new__(cls, url, env):
+        address = super().__new__(cls, url)
+        address.env = env
+        return address
+
 
 @pytest.fixture(scope="module")
 def server(tmp_path_factory):
@@ -18,13 +33,7 @@ def server(tmp_path_factory):
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
-    env = {
-        **os.environ,
-        "DJANGO_SETTINGS_MODULE": "config.settings",
-        "DJANGO_DEBUG": "true",
-        "HOUSEHOLD_REGISTRATION": "true",
-        "DATABASE_URL": f"sqlite:///{directory / 'http.sqlite3'}",
-    }
+    env = {**os.environ, **SETTINGS, "DATABASE_URL": f"sqlite:///{directory / 'http.sqlite3'}"}
     subprocess.run(
         [sys.executable, "manage.py", "migrate", "--noinput"], env=env, check=True, capture_output=True
     )
@@ -55,7 +64,7 @@ def server(tmp_path_factory):
                 time.sleep(0.1)
             else:
                 pytest.fail((directory / "server.log").read_text())
-            yield url
+            yield Address(url, env)
         finally:
             proc.terminate()
             proc.wait(timeout=10)
@@ -136,6 +145,53 @@ def test_two_households_cannot_observe_each_other(server):
         assert b.get("/api/state").json()["resources"] == []
         assert b.get("/api/history").json()["items"] == []
         assert post(b, "/api/query", {"type_key": "vehicle"}).status_code == 404
+
+
+def test_a_repeating_reminder_is_done_over_http_by_its_own_reader_only(server):
+    fields = [
+        {"key": "title", "label": "Title", "kind": "text"},
+        {"key": "last", "label": "Last", "kind": "date"},
+    ]
+    rule = {
+        "label": "Water",
+        "type_key": "plant",
+        "schedule": "every",
+        "every": {"count": 3, "unit": "day"},
+        "date_field": "last",
+    }
+    kind = {"label": "Plant", "plural": "Plants", "title_field": "title", "fields": fields}
+    with httpx.Client(base_url=server) as a, httpx.Client(base_url=server) as b:
+        create(a, "gardener")
+        create(b, "neighbour")
+        change = {
+            "expected_version": 0,
+            "idempotency_key": "http-plants",
+            "summary": "Plants",
+            "operations": [
+                {"op": "schema.put_type", "key": "plant", "definition": kind},
+                {
+                    "op": "records.create",
+                    "key": "fern",
+                    "type_key": "plant",
+                    "data": {"title": "Fern", "last": "2026-01-01"},
+                },
+                {"op": "workflow.put", "key": "water", "definition": rule},
+            ],
+        }
+        result = post(a, "/api/changes", change)
+        assert result.status_code == 200, result.text
+        subprocess.run([sys.executable, "manage.py", "run_worker", "--once"], env=server.env, check=True)
+        [note] = a.get("/api/notifications").json()["items"]
+        assert (note["title"], note["action"], note["label"]) == ("Fern", "done", "Water")
+        path = f"/api/notifications/{note['id']}/done"
+        assert a.post(path).status_code == 403
+        assert post(b, path, {}).status_code == 404
+        done = post(a, path, {})
+        assert done.status_code == 200, done.text
+        assert done.json()["title"] == "Fern" and done.json()["next"] > note["due"]
+        assert a.get("/api/notifications").json()["items"] == []
+        assert post(a, path, {}).json()["error"]["code"] == "reminder_moved"
+        assert a.get("/api/history").json()["items"][0]["id"] == done.json()["change"]["id"]
 
 
 def test_browser_security_headers_and_schema(server):

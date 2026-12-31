@@ -1,0 +1,8 @@
+{"id": 1, "locale": "en", "request": "Remind me every 3 days to water the plants.", "rule": {"type_key": "plant", "schedule": "every", "count": 3, "unit": "day", "date_field": "watered"}}
+{"id": 2, "locale": "ru", "request": "Напоминай нам о счетах каждый месяц, за два дня до срока.", "rule": {"type_key": "bill", "schedule": "every", "count": 1, "unit": "month", "date_field": "due", "date_means": "next", "days_before": 2, "recipients": "household"}}
+{"id": 3, "locale": "en", "request": "Remind me to give the dog its medicine every 8 hours.", "rule": {"type_key": "pet", "schedule": "every", "count": 8, "unit": "hour"}, "adds": "datetime"}
+{"id": 4, "locale": "en", "request": "Set up a reminder every Monday and Thursday about the bills.", "rule": {"type_key": "bill", "schedule": "weekly", "weekdays": [0, 3]}}
+{"id": 5, "locale": "en", "request": "Remind everyone of birthdays a week before.", "rule": {"type_key": "person", "schedule": "yearly", "date_field": "born", "days_before": 7, "recipients": "household"}}
+{"id": 6, "locale": "ru", "request": "Напоминай мне каждый день в 21:00 поливать растения.", "rule": {"type_key": "plant", "schedule": "every", "count": 1, "unit": "day", "time": "21:00"}}
+{"id": 7, "locale": "en", "request": "Remind me what the electricity bill was.", "expect": "nothing"}
+{"id": 8, "locale": "en", "request": "Remind me every two weeks to repot the plants.", "rule": {"type_key": "plant", "schedule": "every", "count": 2, "unit": "week"}}

@@ -4,10 +4,18 @@ import { t } from "../i18n";
 import { errorText } from "../utils";
 import { makeKey } from "../configuration";
 import { ConfirmRemove } from "./ConfirmRemove";
+import {
+  describeRepeat,
+  mostNotice,
+  newRepeat,
+  RepeatFields,
+  startsOf,
+} from "./RepeatFields";
 import type { Mutate, ReminderRule, Resource, State, TypeDef } from "../types";
 
 const schedules: ReminderRule["schedule"][] = [
   "date",
+  "every",
   "yearly",
   "weekly",
   "relative",
@@ -42,10 +50,14 @@ export function ReminderRules({
   const rules = state.resources.filter(
     (r) => r.kind === "workflow",
   ) as Resource<ReminderRule>[];
-  const dates = (key: string) =>
+  const shown = (key: string) =>
     (types.find((type) => type.key === key)?.body.fields ?? []).filter(
-      (f) => f.kind === "date" && !f.hidden,
+      (f) => !f.hidden,
     );
+  const dates = (key: string) => shown(key).filter((f) => f.kind === "date");
+  /** The fields a schedule can count from. */
+  const starts = (key: string, schedule: ReminderRule["schedule"]) =>
+    schedule === "every" ? startsOf(shown(key), "day") : dates(key);
   const run: Mutate = async (ops, summary, seen) => {
     setBusy(true);
     setError("");
@@ -80,13 +92,19 @@ export function ReminderRules({
         weekdays: field ? [] : [0],
         recipients: "household",
         enabled: true,
+        every: null,
       },
     });
   };
   const describe = (rule: ReminderRule) => {
     const type = types.find((r) => r.key === rule.type_key)?.body;
     const field = type?.fields.find((f) => f.key === rule.date_field)?.label;
-    return `${type?.plural ?? ""} · ${t(`reminder.when_${rule.schedule}`, {
+    const repeat = rule.schedule === "every" && rule.every;
+    const when = repeat
+      ? `every_${repeat.entries === "newest" ? "newest" : repeat.date_means}`
+      : rule.schedule;
+    return `${type?.plural ?? ""} · ${t(`reminder.when_${when}`, {
+      when: repeat ? describeRepeat(repeat) : "",
       field,
       count: rule.days_before,
       offset: rule.offset_days,
@@ -94,20 +112,37 @@ export function ReminderRules({
     })} · ${t(`reminder.to_${rule.recipients}`)}`;
   };
   const rule = editing?.rule;
+  const notice =
+    rule?.schedule === "every" && rule.every ? mostNotice(rule.every) : 365;
   const update = (values: Partial<ReminderRule>) =>
     setEditing((now) => now && { ...now, rule: { ...now.rule, ...values } });
   const choose = (typeKey: string, schedule: ReminderRule["schedule"]) => {
-    const field = dates(typeKey)[0]?.key ?? null;
-    const next = field ? schedule : "weekly";
+    const wanted = starts(typeKey, schedule).length ? schedule : "every";
+    const next = starts(typeKey, wanted).length ? wanted : "weekly";
+    const fields = starts(typeKey, next);
+    const every =
+      next === "every" ? { ...newRepeat(), ...rule?.every } : undefined;
+    if (every) {
+      if (!startsOf(shown(typeKey), every.unit).length) every.unit = "day";
+      if (!dates(typeKey).some((f) => f.key === every.until_field))
+        every.until_field = null;
+    }
     update({
+      every: every ?? null,
+      days_before: every
+        ? Math.min(
+            rule?.schedule === "every" ? rule.days_before : 0,
+            mostNotice(every),
+          )
+        : (rule?.days_before ?? 0),
       type_key: typeKey,
       schedule: next,
       date_field:
         next === "weekly"
           ? null
-          : dates(typeKey).some((f) => f.key === rule?.date_field)
+          : fields.some((f) => f.key === rule?.date_field)
             ? rule!.date_field
-            : field,
+            : fields[0].key,
       weekdays:
         next === "weekly" ? (rule?.weekdays.length ? rule.weekdays : [0]) : [],
       offset_days: next === "relative" ? rule?.offset_days || 7 : 0,
@@ -176,7 +211,9 @@ export function ReminderRules({
                 }
               >
                 {schedules
-                  .filter((s) => s === "weekly" || dates(rule.type_key).length)
+                  .filter(
+                    (s) => s === "weekly" || starts(rule.type_key, s).length,
+                  )
                   .map((s) => (
                     <option key={s} value={s}>
                       {t(`reminder.schedule_${s}`)}
@@ -204,6 +241,12 @@ export function ReminderRules({
                   </label>
                 ))}
               </fieldset>
+            ) : rule.schedule === "every" && rule.every ? (
+              <RepeatFields
+                rule={{ ...rule, every: rule.every }}
+                fields={shown(rule.type_key)}
+                onChange={update}
+              />
             ) : (
               <>
                 <label className="field">
@@ -234,20 +277,22 @@ export function ReminderRules({
                     />
                   </label>
                 )}
-                <label className="field">
-                  {t("reminder.days_before")}
-                  <input
-                    type="number"
-                    required
-                    min={0}
-                    max={365}
-                    value={rule.days_before}
-                    onChange={(e) =>
-                      update({ days_before: Number(e.target.value) })
-                    }
-                  />
-                </label>
               </>
+            )}
+            {rule.schedule !== "weekly" && notice > 0 && (
+              <label className="field">
+                {t("reminder.days_before")}
+                <input
+                  type="number"
+                  required
+                  min={0}
+                  max={notice}
+                  value={rule.days_before}
+                  onChange={(e) =>
+                    update({ days_before: Number(e.target.value) })
+                  }
+                />
+              </label>
             )}
             <label className="field">
               {t("reminder.recipients")}

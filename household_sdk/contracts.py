@@ -290,12 +290,40 @@ class PageDef(Contract):
         return self
 
 
+class Repeat(Contract):
+    """How often a reminder comes back, counted from a date in the entry."""
+
+    count: int = Field(default=1, ge=1, le=366)
+    unit: Literal["hour", "day", "week", "month", "year"]
+    # When in the day, on the household's clock. Without it a date counts from the start of the day.
+    time: str | None = Field(default=None, pattern=r"^([01][0-9]|2[0-3]):[0-5][0-9]$")
+    # The date says when it was done last, or when it is due next.
+    date_means: Literal["last", "next"] = "last"
+    # Every entry repeats on its own, or only the newest one counts, as in a diary.
+    entries: Literal["each", "newest"] = "each"
+    # A date in the entry after which it no longer repeats.
+    until_field: Key | None = None
+
+    @property
+    def shortest_days(self):
+        return self.count * {"hour": 0, "day": 1, "week": 7, "month": 28, "year": 365}[self.unit]
+
+    @model_validator(mode="after")
+    def valid_repeat(self):
+        if self.unit == "hour" and self.time:
+            raise ValueError("A reminder that repeats by the hour counts from the time in the entry")
+        if self.entries == "newest" and (self.date_means != "last" or self.until_field):
+            raise ValueError("Only reminders for each entry can have a next date or an end")
+        return self
+
+
 class WorkflowDef(Contract):
     label: Label
     type_key: Key
     date_field: Key | None = None
     days_before: int = Field(default=30, ge=0, le=365)
-    schedule: Literal["date", "relative", "weekly", "yearly"] = "date"
+    schedule: Literal["date", "relative", "weekly", "yearly", "every"] = "date"
+    every: Repeat | None = None
     offset_days: int = Field(default=0, ge=-365, le=365)
     weekdays: list[int] = Field(default_factory=list, max_length=7)
     recipients: Literal["self", "adults", "household"] = "self"
@@ -303,6 +331,13 @@ class WorkflowDef(Contract):
 
     @model_validator(mode="after")
     def valid_schedule(self):
+        if (self.schedule == "every") != bool(self.every):
+            raise ValueError("Repeating reminders, and only those, need every with a count and a unit")
+        if self.schedule == "every":
+            if "days_before" not in self.model_fields_set:
+                self.days_before = 0
+            if self.days_before and self.days_before >= self.every.shortest_days:
+                raise ValueError("Days of notice must be shorter than the time between two reminders")
         if self.schedule == "weekly":
             if (
                 self.date_field is not None
@@ -316,7 +351,7 @@ class WorkflowDef(Contract):
                 )
         elif self.date_field is None or self.weekdays or self.schedule != "relative" and self.offset_days:
             raise ValueError(
-                "Date, relative and yearly reminders need a date field; only relative reminders accept offset_days"
+                "All reminders except weekly ones need a date field; only relative reminders accept offset_days"
             )
         return self
 
