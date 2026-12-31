@@ -1233,5 +1233,9 @@
   "template_file.read_adults": "видят только взрослые",
   "template_file.read_private": "увидите только вы",
   "templates.copy_name": "Название ещё одного «{{name}}» (необязательно)",
-  "template_file.filter": "только {{field}}: {{values}}"
+  "template_file.filter": "только {{field}}: {{values}}",
+  "assistant.answering": "Вы отвечаете на вопрос: {{question}}",
+  "assistant.something_else": "Спросить о другом",
+  "assistant.your_answer": "Ваш ответ",
+  "errors.question_expired": "Этот вопрос больше не ждёт ответа. Отправьте запрос целиком."
 }

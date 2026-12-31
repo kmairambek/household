@@ -57,6 +57,8 @@ ollama pull qwen3:8b
 docker compose up -d api worker
 ```
 
+A second, smaller model can settle what each message asks for: set `AI_SMALL_MODEL`. It is optional.
+
 On Linux, Ollama must listen on an address the Docker network can reach. Keep that address closed to
 everyone else.
 

@@ -6,7 +6,7 @@ import pytest
 from household.agent import Plan, run_turn
 from household.kernel import KernelError
 from household.models import ChangeSet, Resource
-from household.planning import AppDraft, generation_schema, intent_for, validate_intent
+from household.planning import generation_schema, intent_for, validate_intent
 
 CONTEXT = {
     "resources": [
@@ -100,7 +100,7 @@ def test_record_intent_does_not_capture_theme_or_schema_configuration():
     assert intent_for("Add a book to the list", CONTEXT) == "add"
 
 
-def test_app_draft_compiles_type_and_bound_views_atomically(owner, settings):
+def test_space_draft_compiles_type_and_bound_blocks_atomically(owner, settings):
     settings.AI_PROVIDER, settings.AI_MODEL = "local", "test-model"
     draft = {
         "summary": "Created the reading list",
@@ -121,11 +121,9 @@ def test_app_draft_compiles_type_and_bound_views_atomically(owner, settings):
     assert all(c["type_key"] == "books" and c["query_key"] is None for c in page.body["components"])
     assert "PutQuery" not in model.call_args.args[1]["schema"]["$defs"]
     assert ChangeSet.objects.count() == 1
-    assert intent_for("Create a reading list with a page", CONTEXT) == "build"
-    with pytest.raises(ValueError):
-        AppDraft.model_validate(
-            {**draft, "views": [{"kind": "table", "title": "Books", "fields": ["invented_field"]}]}
-        )
+    # A new list comes with its page. What the command names first decides.
+    assert intent_for("Create a reading list with a page", CONTEXT) == "create_space"
+    assert intent_for("Create a page with a reading list", CONTEXT) == "build"
 
 
 def test_spoken_archive_search_uses_case_insensitive_title_and_rejects_ambiguity(owner):

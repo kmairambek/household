@@ -1,0 +1,8 @@
+{"id": 1, "locale": "en", "request": "Track our vaccines with the date given and the date of the next dose, and remind us a week before the next dose.", "kinds": ["text", "date", "date"], "rule": {"schedule": "date", "days_before": 7, "recipients": "household"}}
+{"id": 2, "locale": "ru", "request": "Создай журнал обслуживания машины: что сделали, дата и цена. Напоминай нам каждый год.", "kinds": ["text", "date", "money"], "rule": {"schedule": "every", "count": 1, "unit": "year", "days_before": 0}}
+{"id": 3, "locale": "en", "seed": true, "request": "Create a list of library books with the return date and remind me two days before.", "kinds": ["text", "date"], "rule": {"schedule": "date", "days_before": 2, "recipients": "self"}}
+{"id": 4, "locale": "ru", "seed": true, "request": "Создай список растений: название и дата последнего полива. Напоминай мне каждые 3 дня.", "kinds": ["text", "date"], "rule": {"schedule": "every", "count": 3, "unit": "day", "days_before": 0}}
+{"id": 5, "locale": "en", "request": "Track what we spend on the car: what it was, the amount and the date. Show the total and a chart by month.", "kinds": ["text", "money", "date"], "blocks": ["metric", "chart"]}
+{"id": 6, "locale": "ru", "request": "Создай каталог домашних видео: название, дата съёмки и само видео. Покажи галерею.", "kinds": ["text", "date", "file"], "blocks": ["gallery"]}
+{"id": 7, "locale": "en", "request": "Create a new list.", "answer": "Our bikes: name, wheel size and the date of the last service.", "kinds": ["text", "date"]}
+{"id": 8, "locale": "ru", "request": "Напомни мне.", "answer": "Менять фильтр для воды каждые три месяца.", "kinds": ["text"], "rule": {"schedule": "every", "count": 3, "unit": "month", "days_before": 0}}

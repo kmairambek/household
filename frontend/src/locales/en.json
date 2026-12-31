@@ -1189,5 +1189,9 @@
   "template_file.read_adults": "only adults can see it",
   "template_file.read_private": "only you will see it",
   "templates.copy_name": "Name for another “{{name}}” (optional)",
-  "template_file.filter": "only {{field}}: {{values}}"
+  "template_file.filter": "only {{field}}: {{values}}",
+  "assistant.answering": "You are answering: {{question}}",
+  "assistant.something_else": "Ask something else",
+  "assistant.your_answer": "Your answer",
+  "errors.question_expired": "That question is no longer open. Send the whole request again."
 }

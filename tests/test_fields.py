@@ -449,7 +449,7 @@ def test_a_model_draft_only_keeps_settings_that_fit(owner, model):
             "reply": "Ready",
             "key": "plant",
             "title": "Plants",
-            "views": [],
+            "blocks": [],
             "definition": {
                 "label": "Plant",
                 "plural": "Plants",

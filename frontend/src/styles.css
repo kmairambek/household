@@ -829,6 +829,25 @@ small {
   padding: 11px;
   background: var(--panel);
 }
+.answering {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: 10px;
+  padding-bottom: 9px;
+  margin-bottom: 9px;
+  border-bottom: 1px solid var(--line);
+}
+.answering p {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.answering button {
+  flex-shrink: 0;
+}
 .composer textarea {
   border: 0;
   outline: 0;

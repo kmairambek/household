@@ -134,6 +134,8 @@ class AgentInput(Contract):
     # The one request the person has read and agreed to send, and whether that covers the rest of this turn.
     approve_request: UUID | None = None
     approve_rest: bool = False
+    # The question this message answers, as it was shown to the person.
+    answers: UUID | None = None
 
 
 def device_of(request):
@@ -404,6 +406,7 @@ async def agent_turn(request: Request):
         current_page_key=data.current_page_key,
         approve_request=data.approve_request,
         approve_rest=data.approve_rest,
+        answers=data.answers,
     )
 
 

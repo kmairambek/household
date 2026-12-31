@@ -5,6 +5,7 @@ uv run python scripts/eval_assistant.py --model qwen3:4b                    # da
 uv run python scripts/eval_assistant.py --model qwen3:4b --suite purposes   # new collections
 uv run python scripts/eval_assistant.py --model qwen3:4b --suite fields     # people, links, tags, limits, files
 uv run python scripts/eval_assistant.py --model qwen3:4b --suite reminders
+uv run python scripts/eval_assistant.py --model qwen3:4b --suite spaces     # page and reminder at once, one question back
 Uses the production intent, model, compiler, and kernel path. No model responses are mocked.
 """
 
@@ -27,7 +28,7 @@ def main():
     parser.add_argument(
         "--suite",
         default="dashboards",
-        choices=["dashboards", "purposes", "unseen", "fields", "reminders"],
+        choices=["dashboards", "purposes", "unseen", "fields", "reminders", "spaces"],
     )
     parser.add_argument("--case", type=int, action="append")
     parser.add_argument("--output", type=Path)
@@ -72,6 +73,8 @@ def main():
             from tests.evals.field_support import CASES, PEOPLE, assert_shape, seed_operations
         elif args.suite == "reminders":
             from tests.evals.reminder_support import CASES, assert_shape, seed_operations
+        elif args.suite == "spaces":
+            from tests.evals.space_support import CASES, assert_shape, seed_operations
         elif args.suite != "dashboards":
             from tests.evals.purpose_support import CASES, UNSEEN, assert_shape, seed_operations
 
@@ -123,6 +126,15 @@ def main():
                     locale=case["locale"],
                     current_page_key=case.get("page"),
                 )
+                if "answer" in case:
+                    assert result.get("question") and not result["change"], "Did not ask back"
+                    result = run_turn(
+                        actor,
+                        case["answer"],
+                        "evaluation-answer",
+                        locale=case["locale"],
+                        answers=result["question"]["id"],
+                    )
                 if case.get("expect") == "nothing":
                     assert not result.get("change"), "Changed something for a message that asked for nothing"
                     row["valid"] = True

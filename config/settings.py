@@ -72,6 +72,8 @@ HOUSEHOLD_REGISTRATION = env_bool("HOUSEHOLD_REGISTRATION")
 AI_PROVIDER = os.environ.get("AI_PROVIDER", "disabled")
 AI_BASE_URL = os.environ.get("AI_BASE_URL", "http://localhost:11434/v1")
 AI_MODEL = os.environ.get("AI_MODEL", "")
+# A smaller local model that only settles what a message asks for. Empty: the chosen model does that too.
+AI_SMALL_MODEL = os.environ.get("AI_SMALL_MODEL", "").strip()
 AI_API_KEY = os.environ.get("AI_API_KEY", "")
 AI_ALLOW_CLOUD = env_bool("AI_ALLOW_CLOUD")
 AI_LOCAL_BASE_URL = os.environ.get("AI_LOCAL_BASE_URL", "http://host.docker.internal:11434/v1")

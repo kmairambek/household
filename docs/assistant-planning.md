@@ -101,10 +101,43 @@ idempotency key. **Activity → Undo** reverses the whole save.
 Save first, then **Ask assistant about this page** to open the assistant with the
 current page key. The same key is carried by the normal global assistant, including the default homepage before a custom home page exists.
 
+## One question back
+
+A request may not say what it is about. "Create a new list" is recognised from the words alone,
+without a model. A model can also return `question` with its draft. Either way nothing is applied, and
+the server keeps the unfinished request in a `HeldDraft` for ten minutes. Only the same person can
+answer, and only through the same AI service. The app sends the question's `id` as `answers` and shows
+which question is being answered; **Ask something else** sets it aside. In a Telegram chat, a message
+that is a complete command starts a new request instead. There is never a second question about the same
+request.
+
+## What the app reads itself
+
+Some words leave no room for interpretation, and a small model still gets them wrong now and then. The app
+reads them from the language files after the model has answered, and they win: "remind us" and "remind
+me", "every three months", whether to be early at all, and what a command names first, so "a list with reminders" is a list and "a
+reminder about the list" is a reminder. The reply about a new space is written by the app from what was
+saved, because a model tends to invent entries and totals.
+
+## A model for each job
+
+`AI_SMALL_MODEL` is optional. When it is set, that local model settles what a message asks for, and the
+model chosen under **Connections** does the rest. The small model always runs on the local service, so
+with a cloud model one request fewer leaves the server. If it does not answer, the chosen model decides.
+
 ## Compact model drafts
 
-Dashboard builds select `PageDraft`; list creation retains `AppDraft`, and other
-configuration builds retain the operation schema. The page draft contains new
+Each job has a small draft of its own, and trusted code turns it into operations:
+
+| The message asks for | Draft | Becomes one change with |
+| --- | --- | --- |
+| A place for something new | `SpaceDraft` | a collection with any kind of field, its page with any kind of block, its reminders |
+| A page or dashboard | `PageDraft` | new collections if needed, queries, the page |
+| A reminder about something saved | `ReminderDraft` | the reminder, and a date field if one is missing |
+| Anything else | `Plan` | the operations or queries themselves |
+
+A block that a new collection has nothing to fill with is left out and named in the reply. The page
+draft contains new
 collections and flat blocks. Trusted compilation derives keys and date/numeric
 defaults, validates references and emits type declarations, queries and the page
 in dependency order. Existing blocks are preserved by default.
@@ -112,6 +145,7 @@ in dependency order. Existing blocks are preserved by default.
 Drafts accept a redundant title in list fields; the compiler removes the duplicate.
 Categorical groups ignore an inapplicable date bucket. A metric with an explicit
 grouping or target compiles to a chart so that those instructions remain visible.
+A target of zero means there is no goal, so the block shows the number itself.
 A singleton swipe hint pairs with another chart of the same collection when available; otherwise the ineffective hint is removed. Quoted "null" references normalise only when no real field has that name. The kernel still validates the final strict contract. Unsupported expressions,
 joins and generated code require an honest limitation, not execution.
 
@@ -124,7 +158,10 @@ get one correction round; rejected drafts never partially commit.
 
 ```sh
 uv run python scripts/eval_assistant.py --model qwen3:4b --output .local/dashboard-eval.json
+uv run python scripts/eval_assistant.py --model qwen3:4b --suite spaces
 ```
+
+The other suites are `purposes`, `unseen`, `fields` and `reminders`. Results are in [v1.md](v1.md).
 
 This uses real Ollama and the production intent/compiler/kernel path in a fresh
 temporary SQLite database, never your household. Twenty Russian/English requests

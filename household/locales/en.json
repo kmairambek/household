@@ -59,10 +59,74 @@
     "use",
     "switch"
   ],
+  "keep_words": [
+    "track",
+    "keep track"
+  ],
   "reminder_words": [
     "remind",
     "reminder",
     "reminders"
+  ],
+  "everyone_words": [
+    "us",
+    "everyone",
+    "everybody",
+    "the family",
+    "the whole family"
+  ],
+  "self_words": [
+    "me"
+  ],
+  "early_words": [
+    "before",
+    "ahead",
+    "ahead of",
+    "in advance",
+    "earlier",
+    "prior to",
+    "early"
+  ],
+  "every_words": [
+    "every",
+    "each",
+    "once a",
+    "once every",
+    "once in"
+  ],
+  "number_words": [
+    "one",
+    "two|other|second",
+    "three|third",
+    "four",
+    "five",
+    "six",
+    "seven",
+    "eight",
+    "nine",
+    "ten",
+    "eleven",
+    "twelve"
+  ],
+  "hour_words": [
+    "hour",
+    "hours"
+  ],
+  "day_words": [
+    "day",
+    "days"
+  ],
+  "week_words": [
+    "week",
+    "weeks"
+  ],
+  "month_words": [
+    "month",
+    "months"
+  ],
+  "year_words": [
+    "year",
+    "years"
   ],
   "reminder_questions": [
     "remind me what",
@@ -82,6 +146,25 @@
     "list",
     "tracker",
     "planner"
+  ],
+  "small_words": [
+    "a",
+    "an",
+    "the",
+    "new",
+    "another",
+    "my",
+    "our",
+    "your",
+    "me",
+    "us",
+    "for",
+    "to",
+    "some",
+    "something",
+    "one",
+    "thing",
+    "things"
   ],
   "advanced": [
     "entity",

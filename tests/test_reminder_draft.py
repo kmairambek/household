@@ -78,7 +78,8 @@ def rule():
 
 def test_a_reminder_uses_the_date_that_is_already_there(owner):
     apply(owner, [plants(WATERED), record()])
-    result, model = ask(owner, draft(date_field="watered", time="20:00", days_early=9))
+    values = draft(date_field="watered", time="20:00", days_early=9)
+    result, model = ask(owner, values, text="Remind me early, every 3 days, to water the plants")
     assert model.call_count == 1 and result["change"]
     body = rule()
     assert body["schedule"] == "every" and body["date_field"] == "watered"
@@ -90,7 +91,8 @@ def test_a_reminder_uses_the_date_that_is_already_there(owner):
 def test_a_missing_date_is_added_and_the_person_is_told_to_fill_it_in(owner):
     secret = {"key": "old", "label": "Old", "kind": "text"}
     apply(owner, [plants(WATERED, hidden=[secret]), record()])
-    result, _ = ask(owner, draft(unit="hour", count=8, new_date_field="Last fed", time="08:00"))
+    values = draft(unit="hour", count=8, new_date_field="Last fed", time="08:00")
+    result, _ = ask(owner, values, text="Remind me about feeding the plants")
     fields = {f["key"]: f for f in Resource.objects.get(kind="type").body["fields"]}
     # Counting hours needs a clock, so the plain date does not do. Nothing else about the fields changes.
     assert fields["last_time"]["kind"] == "datetime" and fields["last_time"]["label"] == "Last fed"
@@ -122,7 +124,8 @@ def test_a_missing_date_is_added_and_the_person_is_told_to_fill_it_in(owner):
 def test_parts_of_other_schedules_do_not_spoil_a_plan(owner, values, expected):
     ends = {"key": "ends", "label": "Ends", "kind": "date"}
     apply(owner, [plants(WATERED, ends), record()])
-    ask(owner, draft(**values))
+    # The message leaves the times open. Where it names them, its words decide.
+    ask(owner, draft(**values), text="Remind me ahead about the plants")
     assert {key: rule()[key] for key in expected} == expected
 
 

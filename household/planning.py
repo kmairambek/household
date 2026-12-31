@@ -10,94 +10,10 @@ import json
 import re
 from functools import lru_cache
 from pathlib import Path
-from typing import Literal
-
-from pydantic import Field, model_validator
-
-from household_sdk.contracts import ICONS, Contract, Key, Label, TypeDef
 
 from .kernel import fail
-from .page_drafts import DraftField, PageDraft, free_key, link_fields, with_own_title  # noqa: F401
 from .reminder_drafts import INSTRUCTION as REMINDER_INSTRUCTION
-from .telegram_messages import message as text_for
-
-
-class DraftView(Contract):
-    kind: Literal["table", "form", "cards", "gallery"]
-    title: Label
-    fields: list[Key] = Field(default_factory=list, max_length=12)
-    span: Literal["full", "half"] = "full"
-
-
-class DraftType(TypeDef):
-    fields: list[DraftField] = Field(min_length=1, max_length=32)
-
-    _title = model_validator(mode="before")(with_own_title)
-
-
-class AppDraft(Contract):
-    summary: str = Field(min_length=1, max_length=240)
-    reply: str = Field(
-        default="",
-        max_length=3500,
-        description="Complete direct answer to the user, separate from the short audit title",
-    )
-    key: Key
-    definition: DraftType
-    title: Label
-    description: str = Field(default="", max_length=240)
-    icon: str | None = Field(default=None, max_length=40)
-    views: list[DraftView] = Field(default_factory=list, max_length=8)
-    limitation: str = Field(default="", max_length=1000)
-
-    @model_validator(mode="after")
-    def valid_view_fields(self):
-        fields = {field.key for field in self.definition.fields}
-        if any(set(view.fields) - fields for view in self.views):
-            raise ValueError("Views may only name fields from the declared type")
-        return self
-
-    def to_plan(self, types=None, occupied=(), locale="en"):
-        names = {self.definition.label.casefold(), self.definition.plural.casefold()}
-        for existing in (types or {}).values():
-            if names & {existing["label"].casefold(), existing["plural"].casefold()}:
-                # Two collections with one name would split a family's entries.
-                reply = text_for("already_have", locale=locale, name=existing["plural"])
-                return {"summary": self.summary, "reply": reply, "limitation": reply, "operations": []}
-        key = free_key(self.key, occupied)
-        definition = self.definition.model_dump()
-        known = {**{name: name for name in types or {}}, self.key: key}
-        definition["fields"] = [f.model_dump() for f in link_fields(self.definition.fields, known)]
-        views = list(self.views)
-        if not any(field["kind"] == "file" for field in definition["fields"]):
-            views = [v.model_copy(update={"kind": "cards"}) if v.kind == "gallery" else v for v in views]
-        if not any(view.kind != "form" for view in views):
-            views.insert(0, DraftView(kind="table", title=self.definition.plural))
-        if not any(view.kind == "form" for view in views):
-            title = text_for("add_entry", locale=locale, label=self.definition.label)
-            views.append(DraftView(kind="form", title=title[:100]))
-        return {
-            "summary": self.summary,
-            "reply": self.reply,
-            "limitation": self.limitation,
-            "operations": [
-                {"op": "schema.put_type", "key": key, "definition": definition},
-                {
-                    "op": "ui.put_page",
-                    "key": key,
-                    "definition": {
-                        "title": self.title,
-                        "description": self.description,
-                        "icon": self.icon if self.icon in ICONS else None,
-                        "policy": self.definition.policy.model_dump(),
-                        "components": [
-                            {"key": f"view_{index}", "type_key": key, **view.model_dump()}
-                            for index, view in enumerate(views, start=1)
-                        ],
-                    },
-                },
-            ],
-        }
+from .space_drafts import INSTRUCTION as SPACE_INSTRUCTION
 
 
 @lru_cache(maxsize=32)
@@ -191,18 +107,14 @@ def intent_for(message, context, locale="en"):
     if starts_phrase(text, phrases("read")) or starts_phrase(text, phrases("reminder_questions")):
         return "read"
     has_types = any(r["kind"] == "type" for r in context["resources"])
+    if starts_new_place(text, phrases):
+        return "create_space"
     asks = [*phrases("reminder_words"), *(p for g in ("build", "add", "update") for p in phrases(g))]
     if contains_phrase(text, phrases("reminder_words")) and starts_phrase(text, asks):
         # Without a collection there is nothing yet that a reminder could be about.
         return "remind" if has_types else "create_space"
     configuration = contains_phrase(text, phrases("configuration")) or page_signal(text, locale)
     if starts_phrase(text, phrases("build")):
-        if (
-            contains_phrase(text, phrases("space_nouns"))
-            and not contains_phrase(text, phrases("advanced"))
-            and not page_signal(text, locale)
-        ):
-            return "create_space"
         return "build"
     if has_types and not configuration:
         if starts_phrase(text, phrases("archive")):
@@ -217,6 +129,21 @@ def intent_for(message, context, locale="en"):
         return "build"
     # Unknown utterances never gain writes, even after the model reads records.
     return "unknown"
+
+
+def starts_new_place(text, phrases):
+    """What a command names first is what it makes: a list with a reminder, or a reminder about the list."""
+    if re.search(rf"(?<!\w)(?:{phrase_pattern(bundled_phrases('page_places'))})(?!\w)", text):
+        return False
+    if starts_phrase(text, phrases("keep_words")):
+        return True
+
+    def first(words):
+        found = re.search(rf"(?<!\w)(?:{phrase_pattern(words)})(?!\w)", text) if words else None
+        return found.start() if found else len(text)
+
+    parts = [*phrases("advanced"), *bundled_phrases("page_words")]
+    return starts_phrase(text, phrases("build")) and first(phrases("space_nouns")) < first(parts)
 
 
 def page_signal(message, locale="en"):
@@ -235,6 +162,76 @@ def names_configuration(message, locale="en"):
         for phrase in phrases
     ]
     return contains_phrase(text, words) or page_signal(message, locale)
+
+
+def asks_for_reminder(message):
+    return contains_phrase(message.casefold(), bundled_phrases("reminder_words"))
+
+
+def reminded(message):
+    """Whom "remind us" and "remind me" mean, or None when the message does not say."""
+    words = phrase_pattern(bundled_phrases("reminder_words"))
+    for group, recipients in (("everyone_words", "household"), ("self_words", "self")):
+        people = phrase_pattern(bundled_phrases(group))
+        if re.search(rf"(?<!\w)(?:{words})\s+(?:{people})(?!\w)", message.casefold()):
+            return recipients
+    return None
+
+
+def rhythm(message):
+    """How often "every three months" means, as (3, "month"), or None when the message does not say."""
+    for table in bundled_tables():
+        # A place in the list is its number. Forms of one number are separated by a bar.
+        numbers = {
+            form: place
+            for place, forms in enumerate(table.get("number_words", []), 1)
+            for form in forms.casefold().split("|")
+        }
+        for unit in ("hour", "day", "week", "month", "year"):
+            if not (table.get("every_words") and table.get(f"{unit}_words")):
+                continue
+            found = re.search(
+                rf"(?<!\w)(?:{phrase_pattern(table['every_words'])})\s+"
+                rf"(?:(\d{{1,3}}|{phrase_pattern(numbers) or '(?!)'})\s+)?"
+                rf"(?:{phrase_pattern(table[f'{unit}_words'])})(?!\w)",
+                message.casefold(),
+            )
+            if found:
+                count = found[1] or "1"
+                return (int(count) if count.isdigit() else numbers[count]) or 1, unit
+    return None
+
+
+def heed(message, reminders, title=None):
+    """What the words say plainly outranks the model: whom to remind, how often, and whether to be early."""
+    who, often = reminded(message), rhythm(message)
+    early = phrase_pattern(bundled_phrases("early_words"))
+    for reminder in reminders:
+        if who:
+            reminder.recipients = who
+        if not re.search(rf"(?<!\w)(?:{early})(?!\w)", message.casefold()):
+            reminder.days_early = 0  # A model likes to invent a head start nobody asked for.
+        if title and starts_phrase(reminder.label.casefold(), bundled_phrases("reminder_words")):
+            # The request itself was repeated. The name of the space says more in a notification.
+            reminder.label = title
+        # Named weekdays and birthdays have their own rhythm. Of several reminders, any may be meant.
+        if (
+            often
+            and len(reminders) == 1
+            and reminder.schedule not in ("on_weekdays", "birthday_or_anniversary")
+        ):
+            reminder.schedule = "repeats"
+            reminder.count, reminder.unit = often
+
+
+def names_nothing(message, locale="en"):
+    """A complete command without a subject: "Create a new list", "Remind me". No model can fill that in."""
+    text = command_text(message, locale).casefold()
+    verbs = [*bundled_phrases("build"), *bundled_phrases("reminder_words")]
+    if not contains_phrase(text, verbs):
+        return False
+    empty = [*verbs, *bundled_phrases("space_nouns"), *bundled_phrases("small_words")]
+    return not re.search(r"\w", re.sub(rf"(?<!\w)(?:{phrase_pattern(empty)})(?!\w)", " ", text))
 
 
 def page_draft_request(message, context, intent, locale="en"):
@@ -328,25 +325,11 @@ def prune_definitions(schema):
     return schema
 
 
-def simplify_draft(schema):
-    """A new field needs no permissions or removal flags; fewer choices help small models."""
-    for name, extra in (("DraftField", ("read", "sealed", "hidden")), ("Policy", ("sealed",))):
-        for prop in extra:
-            schema.get("$defs", {}).get(name, {}).get("properties", {}).pop(prop, None)
-    if "icon" in schema["properties"]:
-        schema["properties"]["icon"] = {"anyOf": [{"type": "null"}, {"type": "string", "enum": list(ICONS)}]}
-    return schema
-
-
 # Files are added on their own screen, people arrange their own pages, and a linked field replaced relations.
 NOT_FOR_MODELS = ("AttachFile", "ArchiveFile", "ArrangePage", "PutRelation", "LinkRecord", "UnlinkRecord")
 
 
 def generation_schema(base, context, intent, results, request_key, cloud=False):
-    if intent == "create_space":
-        schema = simplify_draft(AppDraft.model_json_schema())
-        schema["required"] = list(dict.fromkeys([*schema.get("required", []), "reply"]))
-        return schema
     schema = copy.deepcopy(base)
     schema["required"] = list(dict.fromkeys([*schema.get("required", []), "reply"]))
     ops = schema["properties"]["operations"]
@@ -503,7 +486,7 @@ def phase_instruction(intent, results, has_types=True):
     if intent == "remind":
         return REMINDER_INSTRUCTION
     if intent == "create_space":
-        return "Design one collection for what the person wants to keep, as an AppDraft. Include every detail they mentioned as a field, and a short title field. Choose one stable snake_case key. Declare all record fields with their proper kinds and mark only mandatory fields required. The application binds every view to your declared type and atomically creates the type and page. Views can be table, cards, form, or gallery for a collection with photos or videos in a file field; do not invent filters, query keys, operations or record keys. Include a table and form unless the user asks otherwise. "
+        return SPACE_INSTRUCTION
     if intent == "read" and results:
         return "The requested data was read. Answer the user's question using tool_results, including its exact count/value. Do not merely restate the request. Return operations:[] and queries:[] unless another narrower read is essential. "
     if intent in ("read", "update", "archive") and not results:

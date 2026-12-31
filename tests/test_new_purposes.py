@@ -9,7 +9,8 @@ from test_kernel import apply, make_type
 from household.agent import Plan, keep_hidden, resolve_intent, run_turn
 from household.kernel import describe
 from household.models import ChangeSet, Resource
-from household.planning import AppDraft, names_configuration
+from household.planning import names_configuration
+from household.space_drafts import SpaceDraft
 from household.telegram_messages import message
 
 LIVE = {"simulator": False}
@@ -62,7 +63,7 @@ def test_only_create_skips_the_explicit_request_check(answer):
 
 
 def test_new_collection_ends_with_a_table_and_a_form_and_says_who_sees_it(owner):
-    with patch("household.agent.call_model", return_value=json.dumps(draft(icon="leaf", views=[]))) as model:
+    with patch("household.agent.call_model", return_value=json.dumps(draft(icon="leaf", blocks=[]))) as model:
         # The web app sends the open page. It must not turn this into a homepage redesign.
         result = run_turn(owner, "Track our plants", "start-plants-key", current_page_key="home")
     schema = model.call_args.args[1]["schema"]
@@ -113,5 +114,5 @@ def test_hidden_fields_stay_out_of_sight_and_survive_a_redeclaration(owner):
 
 
 def test_an_unknown_icon_never_blocks_a_collection():
-    plan = AppDraft.model_validate(draft(icon="unicorn")).to_plan()
+    plan = SpaceDraft.model_validate(draft(icon="unicorn")).to_plan(EMPTY, {})
     assert plan["operations"][1]["definition"]["icon"] is None

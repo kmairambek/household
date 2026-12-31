@@ -88,3 +88,74 @@ it("suggests the household's own collections, never a fixed subject", async () =
   rerender(<Assistant {...props} state={{ ...state, resources: [type] }} />);
   expect(screen.getByText("How many entries are in Books?")).toBeVisible();
 });
+
+const chat = {
+  state,
+  open: true,
+  onStatus: vi.fn(),
+  close: vi.fn(),
+  onChanged: vi.fn().mockResolvedValue(undefined),
+  onError: vi.fn(),
+};
+const say = (text: string) => {
+  fireEvent.change(screen.getByLabelText("Message your assistant"), {
+    target: { value: text },
+  });
+  fireEvent.click(screen.getByLabelText("Send message"));
+};
+
+it("sends the next message as the answer to the assistant's question", async () => {
+  const sent: Record<string, unknown>[] = [];
+  vi.mocked(api).mockImplementation(async (path, data) => {
+    if (path === "/agent/history") return { items: [] };
+    sent.push(data as Record<string, unknown>);
+    return sent.length === 1
+      ? {
+          message: "What should it keep?",
+          change: null,
+          question: { id: "q1" },
+        }
+      : { message: "Created", change: null };
+  });
+  render(<Assistant {...chat} />);
+  say("Create a list");
+  expect(
+    await screen.findByText("You are answering: What should it keep?"),
+  ).toBeVisible();
+  expect(screen.queryByText("No changes were made.")).toBeNull();
+  say("Our bikes");
+  await screen.findByText("Created");
+  expect(sent[0]).not.toHaveProperty("answers");
+  expect(sent[1]).toMatchObject({ message: "Our bikes", answers: "q1" });
+  expect(screen.queryByText(/You are answering/)).toBeNull();
+});
+
+it("brings an open question back and lets the person set it aside", async () => {
+  const sent: Record<string, unknown>[] = [];
+  vi.mocked(api).mockImplementation(async (path, data) => {
+    if (path === "/agent/history")
+      return {
+        items: [
+          {
+            key: "turn-1",
+            message: "How often?",
+            created_at: "2026-01-01T10:00:00Z",
+            change: null,
+            question: { id: "q2" },
+            provider: "local",
+            model: "m",
+          },
+        ],
+      };
+    sent.push(data as Record<string, unknown>);
+    return { message: "Three books", change: null };
+  });
+  render(<Assistant {...chat} />);
+  expect(
+    await screen.findByText("You are answering: How often?"),
+  ).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Ask something else" }));
+  say("How many books?");
+  await screen.findByText("Three books");
+  expect(sent[0]).not.toHaveProperty("answers");
+});

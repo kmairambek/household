@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+**One sentence, one finished space.** "Track our vaccines and remind us a week before the next dose" becomes
+a collection, its page and its reminder in one change and one step to undo. A new space can now use every
+kind of field and every kind of block, including charts, a calendar and a gallery.
+
+**The assistant asks when it has to.** If a message does not say what it is about, you get one question. Your
+next message answers it, in the app or in Telegram, for ten minutes.
+
+**A model for each job.** A small local model can settle what a message asks for while a larger one plans.
+Set `AI_SMALL_MODEL`.
+
 **Templates you can give away.** Save collections, pages and reminders as one file, and add such a file from
 another family. Entries, people and files are never in it. You see every word of a file before you save or
 add it, it cannot reach what you already have, and adding it is one step to undo. See docs/templates.md.

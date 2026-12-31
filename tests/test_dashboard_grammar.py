@@ -355,3 +355,102 @@ def test_draft_null_references_and_layout_hints_do_not_invent_queries(owner):
     assert components[0]["kind"] == "metric" and components[0]["compare"]
     assert components[0]["rail"] == components[1]["rail"]
     apply(owner, plan["operations"])
+
+
+def compiled(owner, **block):
+    """The one block a draft becomes, with its query, after it was really saved."""
+    apply(owner, seed_operations(CASES[0]))
+    draft = PageDraft(
+        summary="One",
+        page_key="home",
+        title="Home",
+        blocks=[{"title": "One", "type_key": "expense", **block}],
+    )
+    plan = draft.to_plan(describe(owner))
+    apply(owner, plan["operations"])
+    page = plan["operations"][-1]["definition"]["components"][0]
+    query = next(op["definition"] for op in plan["operations"] if op["op"] == "query.save")
+    return page, query
+
+
+def test_a_list_never_shows_totals_instead_of_entries(owner):
+    page, query = compiled(owner, kind="list", aggregate="sum", group_by="category", period="this_month")
+    assert page["kind"] == "list" and query["aggregate"] is None and query["group_by"] is None
+
+
+def test_a_table_of_totals_for_each_group_becomes_a_chart(owner):
+    page, query = compiled(owner, kind="table", aggregate="count", group_by="category", chart_type="null")
+    assert (page["kind"], page["chart"]["type"]) == ("chart", "bar")
+    assert query["group_by"]["field"] == "category"
+
+
+@pytest.mark.parametrize(
+    ("mark", "target", "kind", "chart", "grouped"),
+    [
+        ("progress", "500", "chart", "progress", False),
+        ("bar", "2", "chart", "bar", True),
+        ("bar", "0", "chart", "bar", True),
+        ("progress", "null", "chart", "bar", True),
+    ],
+)
+def test_a_goal_and_groups_are_not_mixed(owner, mark, target, kind, chart, grouped):
+    page, query = compiled(owner, kind="metric", group_by="category", chart_type=mark, target=target)
+    assert (page["kind"], page["chart"]["type"]) == (kind, chart)
+    assert bool(query["group_by"]) is grouped
+
+
+def test_a_metric_without_a_goal_stays_a_metric(owner):
+    page, query = compiled(owner, kind="chart", chart_type="progress", target="0", period="last_week")
+    assert page["kind"] == "metric" and query["aggregate"] == "sum"
+
+
+def test_values_written_as_text_fit_the_field(owner):
+    apply(owner, seed_operations({"types": ["payment"]}))
+    draft = PageDraft(
+        summary="Unpaid",
+        page_key="home",
+        title="Home",
+        blocks=[
+            {
+                "kind": "metric",
+                "title": "Unpaid",
+                "type_key": "payment",
+                "filters": [{"field": "paid", "op": "eq", "value": "false"}],
+            }
+        ],
+    )
+    plan = draft.to_plan(describe(owner))
+    apply(owner, plan["operations"])
+    query = next(op["definition"] for op in plan["operations"] if op["op"] == "query.save")
+    assert query["where"][0]["value"] is False
+
+
+def test_a_time_span_written_as_a_condition_is_the_period(owner):
+    named = {"field": "date", "op": "in", "value": ["last_month"]}
+    _, query = compiled(owner, kind="metric", filters=[named])
+    assert query["period"]["kind"] == "last_month" and query["where"] == []
+
+
+def test_conditions_that_exclude_the_named_time_span_do_not_empty_a_block(owner):
+    long_ago = [
+        {"field": "date", "op": "gte", "value": "2023-10-01"},
+        {"field": "date", "op": "lt", "value": "2023-10-08"},
+    ]
+    _, query = compiled(owner, kind="metric", period="last_week", filters=long_ago)
+    assert query["period"]["kind"] == "last_week" and query["where"] == []
+
+
+@pytest.mark.parametrize(
+    ("block", "period", "conditions"),
+    [
+        ({"kind": "chart", "period": "last_30_days", "filters": ["is_empty", True]}, "last_30_days", 0),
+        ({"kind": "list", "period": "last_month", "filters": ["is_empty", True]}, None, 1),
+        ({"kind": "metric", "period": "this_year", "filters": ["gte", "2023-10-01"]}, "this_year", 1),
+        ({"kind": "metric", "period": "this_year", "filters": ["is_empty", False]}, "this_year", 1),
+        ({"kind": "metric", "period": "all_time", "filters": ["lt", "2023-10-01"]}, "all_time", 1),
+    ],
+)
+def test_only_a_contradiction_is_settled(owner, block, period, conditions):
+    op, value = block["filters"]
+    _, query = compiled(owner, **{**block, "filters": [{"field": "date", "op": op, "value": value}]})
+    assert (query["period"] or {}).get("kind") == period and len(query["where"]) == conditions

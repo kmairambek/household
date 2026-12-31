@@ -63,5 +63,11 @@
   "last_time": "Last done",
   "next_time": "Next time",
   "reminder_new_field": "I added the field “{field}”. Fill it in for each entry that needs a reminder; entries without it are left alone.",
-  "template_imported": "Added a template from a file"
+  "template_imported": "Added a template from a file",
+  "ask_what_to_keep": "What would you like to keep in it? Name a few details too, for example a date, a price or a photo.",
+  "ask_what_to_remind": "What should I remind about, and when or how often?",
+  "blocks_left_out": "I left these parts out of the page, because the collection has nothing to fill them with: {names}.",
+  "entry_name": "Name",
+  "space_ready": "“{title}” is ready. Each entry can hold: {fields}. Add the first one on its page.",
+  "space_reminder": "Reminder: {label}."
 }

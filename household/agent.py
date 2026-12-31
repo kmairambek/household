@@ -31,22 +31,24 @@ from .kernel import (
     transaction_actor,
 )
 from .models import AgentTurn, ChangeSet
-from .page_drafts import compact_context
+from .page_drafts import QUESTION, PageDraft, compact_context, page_schema
 from .planning import (
-    AppDraft,
-    PageDraft,
+    asks_for_reminder,
     bundled_phrases,
     command_text,
     generation_schema,
+    heed,
     intent_for,
     names_configuration,
+    names_nothing,
     page_draft_request,
     phase_instruction,
-    simplify_draft,
     validate_intent,
 )
+from .questions import answered, ask_back, close, still_open, take
 from .references import people_for_model, resolve_names, say_names, with_names
 from .reminder_drafts import ReminderDraft, reminder_context, reminder_schema
+from .space_drafts import SpaceDraft, space_schema
 from .telegram_messages import message as text_for
 
 
@@ -67,6 +69,7 @@ class Plan(Contract):
     operations: list[Operation] = Field(default_factory=list, max_length=40)
     queries: list[Query] = Field(default_factory=list, max_length=3)
     limitation: str = Field(default="", max_length=1000)
+    question: str | None = QUESTION
 
     @model_validator(mode="after")
     def separate_reads_and_writes(self):
@@ -79,6 +82,9 @@ class IntentDecision(Contract):
     intent: Literal["read", "create", "build", "add", "update", "archive", "unknown"]
     explicit_change: bool
 
+
+# What a model writes for each job. Everything else is a plan of operations or queries.
+DRAFTS = {"page": PageDraft, "remind": ReminderDraft, "create_space": SpaceDraft}
 
 # True for any subject: without saved entries, "read" can only be a question about the app itself.
 NOTHING_SAVED = (
@@ -375,6 +381,21 @@ def ask_model(actor, turn, info, messages, config):
     )
 
 
+def classify_with(ask):
+    """The operator's small model settles what a message asks for. It runs here even when a cloud one plans."""
+    if not settings.AI_SMALL_MODEL:
+        return ask
+
+    def small(messages, config):
+        try:
+            return call_model(messages, {**config, "provider": "local", "model": settings.AI_SMALL_MODEL})
+        except (httpx.HTTPError, KernelError, ValueError, KeyError):
+            # A missing small model must not stop an assistant whose own model works.
+            return ask(messages, config)
+
+    return small
+
+
 def call_model(messages, config=None):
     config = config or {"provider": settings.AI_PROVIDER, "model": settings.AI_MODEL}
     provider, model = config["provider"], config["model"]
@@ -509,12 +530,16 @@ def probe_provider(actor, provider=None, model=None):
 @transaction.atomic
 def turn_history(actor, limit=30):
     _, actor = transaction_actor(actor)
+    open_questions = still_open(actor)
     return [
         {
             "key": t.key,
             "created_at": t.created_at.isoformat(),
             "message": t.result.get("message", ""),
             "change": t.result.get("change"),
+            "question": t.result["question"]
+            if (t.result.get("question") or {}).get("id") in open_questions
+            else None,
             "provider": t.result.get("provider", ""),
             "model": t.result.get("model", ""),
         }
@@ -667,6 +692,7 @@ def run_turn(
     current_page_key=None,
     approve_request=None,
     approve_rest=False,
+    answers=None,
 ):
     from .cloud import NeedsApproval, approve
     from .cloud import receipt as cloud_request
@@ -676,6 +702,8 @@ def run_turn(
     identity = {"message": message, "actor": actor.id}
     if current_page_key is not None:
         identity["current_page_key"] = current_page_key
+    if answers is not None:
+        identity["answers"] = str(answers)
     request_hash = digest(identity)
     with transaction.atomic():
         ensure_device(actor, device_session_id)
@@ -718,7 +746,11 @@ def run_turn(
             turn.status = "running"
             turn.stage = "planning"
             turn.event_revision += 1
-            turn.result = {"_permission_role": actor.role, "_approve_rest": approve_rest}
+            turn.result = {
+                "_permission_role": actor.role,
+                "_approve_rest": approve_rest,
+                **{k: v for k, v in turn.result.items() if k == "_answers"},
+            }
             turn.save()
         if approve_request is not None:
             approve(actor, turn, approve_request)
@@ -743,6 +775,9 @@ def run_turn(
                 "Select an enabled local model, simulator or explicitly consented external provider in Connections",
                 503,
             )
+        with transaction.atomic():
+            _, actor = transaction_actor(actor)
+            held = answered(actor, turn, info, answers, newest=source == "telegram")
         context = describe(actor, cloud=info["cloud"])
         trusted_context = describe(actor) if info["cloud"] else context
         # The assistant sees what forms ask for. Saved values of hidden fields stay as they are.
@@ -752,13 +787,24 @@ def run_turn(
         del context["members"]
         if any(f["kind"] == "member" for typ in full_types.values() for f in typ["fields"]):
             context["members"] = people_for_model(actor, message, info["cloud"])
-        if current_page_key is not None:
-            context["current_page_key"] = current_page_key
         from .localization import match_locale, resolve_locale
 
         locale = (match_locale(locale) if source == "telegram" else None) or resolve_locale(
             actor, requested=locale or ""
         )
+        if held and answers is None and "_answers" not in turn.result:
+            # In a chat, a complete command is a new request and not the answer.
+            if intent_for(message, context, locale) != "unknown":
+                held = None
+        waiting = held.payload if held else {}
+        if held:
+            with transaction.atomic():
+                _, actor = transaction_actor(actor)
+                take(actor, turn, held)
+            current_page_key = waiting["page"]
+        request = "\n".join([waiting["request"], message]) if held else message
+        if current_page_key is not None:
+            context["current_page_key"] = current_page_key
         # Prompts are transient; the short system contract is shared across households.
         system = (
             "You operate a household app. Return only the supplied JSON data contract, never code, HTML, SQL, external actions or permission changes. "
@@ -774,20 +820,61 @@ def run_turn(
         def ask(messages, config):
             return ask_model(actor, turn, info, messages, config)
 
-        intent = resolve_intent(message, context, locale, info, ask)
-        draft_turn = page_draft_request(message, context, intent, locale) and not info["simulator"]
+        def keep_open(question, intent, for_page=False, draft=None):
+            """End the turn with one question. The next message continues from here."""
+            with transaction.atomic():
+                current = ensure_turn_authority(actor, info, telegram_account_id, device_session_id)
+                question = say_names(current, question)
+                unfinished = {"request": message, "page": current_page_key, "intent": intent}
+                result = {
+                    "message": question,
+                    "question": ask_back(
+                        current, info, question, for_page=for_page, draft=draft, **unfinished
+                    ),
+                    "change": None,
+                    "disclosure": info["disclosure"],
+                    "provider": info["provider"],
+                    "model": info["model"],
+                    "_permission_role": actor.role,
+                }
+                return finish_turn(current, turn, "completed", result)
+
+        if not held and not info["simulator"] and names_nothing(message, locale):
+            if asks_for_reminder(message):
+                return keep_open(
+                    text_for("ask_what_to_remind", locale=locale), "remind" if full_types else "create_space"
+                )
+            return keep_open(text_for("ask_what_to_keep", locale=locale), "create_space")
+        intent = waiting.get("intent") or resolve_intent(message, context, locale, info, classify_with(ask))
+        draft_turn = (
+            waiting["for_page"]
+            if held
+            else page_draft_request(message, context, intent, locale) and not info["simulator"]
+        )
         if (draft_turn or intent == "remind") and (glossary := bundled_phrases("glossary")):
             system += "Words people use: " + "; ".join(glossary) + ". "
         if draft_turn:
-            system += "Return a PageDraft. Use page_key home for the homepage, or the current_page_key for 'this page'. Preserve existing blocks unless a replacement is requested. Implement every requested part: declare new entities in new_types and each page section in blocks. The compiler derives queries and operation order. Every data block needs type_key. For a swipeable layout, give at least two related blocks the SAME rail key; otherwise omit rail. Use null for optional settings you do not need. rail is a SHARED GROUP name, never an individual block id. "
+            system += "Describe the page. Use page_key home for the homepage, or the current_page_key for 'this page'. Preserve existing blocks unless a replacement is requested. Implement every requested part: declare new entities in new_types and each page section in blocks. The compiler derives queries and operation order. Every data block needs type_key. For a swipeable layout, give at least two related blocks the SAME rail key; otherwise omit rail. Use null for optional settings you do not need. rail is a SHARED GROUP name, never an individual block id. "
         query_results = []
         recent = (
             []
             if info["cloud"]
             else [t["change"]["summary"] for t in turn_history(actor, 5) if t.get("change")]
         )
+        # Without a draft the two messages simply read as one request.
+        unfinished = (
+            {
+                "request": waiting["request"],
+                "your_question": waiting["question"],
+                "answer": message,
+                "your_draft": waiting["draft"],
+            }
+            if waiting.get("draft")
+            else {}
+        )
         prompt_data = {
-            "request": message,
+            "request": request,
+            **unfinished,
             "application_context": compact_context(context)
             if draft_turn
             else reminder_context(context)
@@ -803,12 +890,14 @@ def run_turn(
             fail("context_budget", "Application definitions exceed the model context budget", 422)
         corrections, read_rounds = 0, 0
         for attempt in range(4):
-            schema = (
-                PageDraft.model_json_schema()
-                if draft_turn
-                else reminder_schema(context)
-                if intent == "remind"
-                else generation_schema(
+            if draft_turn:
+                schema = page_schema()
+            elif intent == "remind":
+                schema = reminder_schema(context)
+            elif intent == "create_space" and not info["simulator"]:
+                schema = space_schema(reminders=asks_for_reminder(request))
+            else:
+                schema = generation_schema(
                     Plan.model_json_schema(),
                     context,
                     intent,
@@ -816,40 +905,9 @@ def run_turn(
                     key,
                     info["cloud"] and not info["reads_enabled"],
                 )
-            )
-            if draft_turn:
-                simplify_draft(schema)
-                schema["required"] = list(
-                    dict.fromkeys([*schema.get("required", []), "reply", "new_types", "blocks"])
-                )
-                schema["$defs"]["DraftBlock"]["required"] = [
-                    "title",
-                    "kind",
-                    "type_key",
-                    "chart_type",
-                    "target",
-                    "period",
-                    "aggregate",
-                    "group_by",
-                    "top",
-                    "others",
-                    "bucket",
-                    "filters",
-                    "compare",
-                    "rail",
-                ]
-
-                def null_first(value):
-                    if isinstance(value, dict):
-                        if "anyOf" in value:
-                            value["anyOf"].sort(key=lambda item: item.get("type") != "null")
-                        for child in value.values():
-                            null_first(child)
-                    elif isinstance(value, list):
-                        for child in value:
-                            null_first(child)
-
-                null_first(schema)
+            if held or intent in ("read", "unknown", "restore_help"):
+                # One question per request, and none back for a question.
+                schema["properties"].pop("question", None)
             messages[0]["content"] = system + (
                 "" if draft_turn else phase_instruction(intent, query_results, bool(full_types))
             )
@@ -890,35 +948,36 @@ def run_turn(
                 )
             try:
                 ensure_turn_authority(actor, info, telegram_account_id, device_session_id)
-                if draft_turn:
-                    draft = PageDraft.model_validate_json(raw)
-                    try:
-                        plan = Plan.model_validate(draft.to_plan(trusted_context, occupied_keys(actor)))
-                    except ValueError as error:
-                        fail("invalid_plan", str(error), 422)
-                elif intent == "remind":
-                    draft = ReminderDraft.model_validate_json(raw)
-                    if draft.type_key is None:
-                        # Nothing saved here is about this, so it starts with a place to keep it.
-                        intent, prompt_data["application_context"] = "create_space", context
-                        messages = messages[:2]
-                        continue
-                    try:
-                        plan = Plan.model_validate(
-                            draft.to_plan(
-                                full_types,
-                                {r["key"] for r in context["resources"] if r["kind"] == "workflow"},
-                                occupied_keys(actor),
-                                locale,
-                            )
-                        )
-                    except ValueError as error:
-                        fail("invalid_plan", str(error), 422)
-                elif intent == "create_space" and not info["simulator"]:
-                    draft = AppDraft.model_validate_json(raw)
-                    plan = Plan.model_validate(draft.to_plan(full_types, occupied_keys(actor), locale))
-                else:
-                    plan = keep_hidden(Plan.model_validate_json(raw), full_types)
+                job = "page" if draft_turn else "plan" if info["simulator"] else intent
+                draft = DRAFTS.get(job, Plan).model_validate_json(raw)
+                if draft.question and "question" in schema["properties"] and not info["simulator"]:
+                    # Nothing is applied from a draft its own author is unsure about.
+                    return keep_open(
+                        draft.question,
+                        intent,
+                        for_page=draft_turn,
+                        draft=draft.model_dump(mode="json", exclude={"question"}) if job in DRAFTS else None,
+                    )
+                if job == "remind" and draft.type_key is None:
+                    # Nothing saved here is about this, so it starts with a place to keep it.
+                    intent, prompt_data["application_context"] = "create_space", context
+                    messages = messages[:2]
+                    continue
+                if job == "remind":
+                    heed(request, [draft])
+                elif job == "create_space":
+                    heed(request, draft.reminders, draft.title)
+                try:
+                    if job == "page":
+                        compiled = draft.to_plan(trusted_context, occupied_keys(actor))
+                    elif job == "remind":
+                        reminders = {r["key"] for r in context["resources"] if r["kind"] == "workflow"}
+                        compiled = draft.to_plan(full_types, reminders, occupied_keys(actor), locale)
+                    elif job == "create_space":
+                        compiled = draft.to_plan(trusted_context, full_types, occupied_keys(actor), locale)
+                    plan = Plan.model_validate(compiled) if job in DRAFTS else keep_hidden(draft, full_types)
+                except ValueError as error:
+                    fail("invalid_plan", str(error), 422)
                 if (
                     intent in ("build", "create_space")
                     and not info["simulator"]
@@ -997,6 +1056,7 @@ def run_turn(
                         "simulator": info["simulator"],
                         "_permission_role": actor.role,
                     }
+                    close(current)
                     return finish_turn(current, turn, "completed", result)
             except (ValidationError, KernelError) as exc:
                 if corrections or info["simulator"] or isinstance(exc, KernelError) and exc.status == 409:

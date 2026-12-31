@@ -21,11 +21,14 @@ import { PolicyNote, SentRequest } from "./SentRequest";
 
 export type AssistantStatus = { busy: boolean; unread: boolean };
 
+type Question = { id: string; text: string };
+
 type Reply = {
   key: string;
   message: string;
   created_at: string;
   change: Receipt | null;
+  question?: { id: string } | null;
   provider: string;
   model: string;
 };
@@ -56,7 +59,10 @@ export function Assistant({
     key: string;
     text: string;
     page: string | null;
+    answers?: string;
   } | null>(null);
+  // The assistant asked for something it needs. The next message answers it, unless it is set aside.
+  const [question, setQuestion] = useState<Question | null>(null);
   const [waiting, setWaiting] = useState<CloudRequest | null>(null);
   const [stage, setStage] = useState<AgentStage>("waiting");
   const stream = useRef<AbortController | null>(null);
@@ -106,7 +112,12 @@ export function Assistant({
   useEffect(() => {
     const abort = new AbortController();
     void api<{ items: Reply[] }>("/agent/history", undefined, abort.signal)
-      .then((result) => setHistory(result.items))
+      .then((result) => {
+        setHistory(result.items);
+        const asked = result.items.find((item) => item.question);
+        if (asked?.question)
+          setQuestion({ id: asked.question.id, text: asked.message });
+      })
       .catch(() => {});
     return () => abort.abort();
   }, [state.household.id, state.member.id]);
@@ -130,7 +141,12 @@ export function Assistant({
     const req =
       pending?.text === text
         ? pending
-        : { key: newKey(), text, page: currentPageKey };
+        : {
+            key: newKey(),
+            text,
+            page: currentPageKey,
+            answers: question?.id,
+          };
     setPending(req);
     setWaiting(null);
     setBusy(true);
@@ -148,11 +164,13 @@ export function Assistant({
       const result = await api<{
         message: string;
         change: Receipt | null;
+        question?: { id: string };
         approval?: CloudRequest;
       }>("/agent/turn", {
         message: text,
         idempotency_key: req.key,
         current_page_key: req.page,
+        ...(req.answers ? { answers: req.answers } : {}),
         ...(approve
           ? { approve_request: approve.id, approve_rest: approve.rest }
           : {}),
@@ -172,9 +190,16 @@ export function Assistant({
             ? t("assistant.applied_change_value", {
                 value1: result.change.version,
               })
-            : t("assistant.no_changes"),
+            : result.question
+              ? undefined
+              : t("assistant.no_changes"),
         },
       ]);
+      setQuestion(
+        result.question
+          ? { id: result.question.id, text: result.message }
+          : null,
+      );
       setDraft("");
       setPending(null);
       if (!openRef.current) setUnread(true);
@@ -190,6 +215,8 @@ export function Assistant({
         e.status !== 409
       )
         setPending(null);
+      if (e instanceof APIError && e.code === "question_expired")
+        setQuestion(null);
       const message = errorText(e);
       setMessages((current) => [
         ...current,
@@ -328,7 +355,9 @@ export function Assistant({
                   {formatDate(reply.created_at, state.household, true)}
                 </small>
                 <p>{reply.message}</p>
-                {!reply.change && <small>{t("assistant.no_changes")}</small>}
+                {!reply.change && !reply.question && (
+                  <small>{t("assistant.no_changes")}</small>
+                )}
               </div>
             ))}
           </details>
@@ -421,6 +450,24 @@ export function Assistant({
           void send();
         }}
       >
+        {question && (
+          <div className="answering">
+            <p id="assistant-question">
+              {t("assistant.answering", { question: question.text })}
+            </p>
+            <button
+              type="button"
+              className="button text"
+              disabled={busy || Boolean(waiting)}
+              onClick={() => {
+                setQuestion(null);
+                setPending(null);
+              }}
+            >
+              {t("assistant.something_else")}
+            </button>
+          </div>
+        )}
         <label className="sr-only" htmlFor="assistant-message">
           {t("assistant.message_your_assistant")}
         </label>
@@ -428,12 +475,15 @@ export function Assistant({
           id="assistant-message"
           value={draft}
           disabled={busy || Boolean(waiting)}
+          aria-describedby={question ? "assistant-question" : undefined}
           onChange={(e) => setDraft(e.target.value)}
           maxLength={4000}
           placeholder={
-            simulator
-              ? t("assistant.try_create_a_grocery_list")
-              : t("assistant.what_would_make_life_a_little_easier")
+            question
+              ? t("assistant.your_answer")
+              : simulator
+                ? t("assistant.try_create_a_grocery_list")
+                : t("assistant.what_would_make_life_a_little_easier")
           }
           rows={3}
         />

@@ -194,6 +194,8 @@ def reply_chunks(text):
 
 
 def agent_reply(result, locale):
+    if result.get("question"):
+        return result["message"]
     status = message("agent_applied" if result.get("change") else "agent_no_changes", locale=locale)
     return result.get("message", "") + "\n\n" + status
 

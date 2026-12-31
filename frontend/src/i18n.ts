@@ -12,7 +12,7 @@ const resources = Object.fromEntries(
   ]),
 );
 export const defaultConfig: InstallationConfig = {
-  locales: ["en", "ru"],
+  locales: availableLocales,
   default_locale: "en",
   default_timezone: "UTC",
   default_currency: "USD",

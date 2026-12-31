@@ -2,11 +2,14 @@
 
 import copy
 import hashlib
-from typing import Annotated, Literal
+from datetime import date, timedelta
+from typing import Annotated, Literal, get_args
 
+from django.utils import timezone
 from pydantic import Field, model_validator
 
 from household_sdk.contracts import (
+    ICONS,
     NAMELESS,
     Aggregate,
     Bucket,
@@ -25,6 +28,85 @@ from household_sdk.contracts import (
     Query,
     TypeDef,
 )
+
+from .queries import period_bounds, previous_bounds
+
+# One question back is for a request that cannot be done, not for one that could be done in several ways.
+QUESTION = Field(
+    default=None,
+    max_length=300,
+    description="Almost always null: choose sensible defaults, because every change can be undone. Only when the "
+    "request does not say what it is about, one short question to the user in their language.",
+)
+
+
+def simplify_draft(schema):
+    """A new field needs no permissions or removal flags; fewer choices help small models."""
+    for name, extra in (("DraftField", ("read", "sealed", "hidden")), ("Policy", ("sealed",))):
+        for prop in extra:
+            schema.get("$defs", {}).get(name, {}).get("properties", {}).pop(prop, None)
+    if "icon" in schema["properties"]:
+        schema["properties"]["icon"] = {"anyOf": [{"type": "null"}, {"type": "string", "enum": list(ICONS)}]}
+    return schema
+
+
+def typed(value, kind):
+    """A small model may write true or 5 as text. The field says what was meant."""
+    if isinstance(value, list):
+        return [typed(item, kind) for item in value]
+    if kind == "boolean" and isinstance(value, str) and value.lower() in ("true", "false"):
+        return value.lower() == "true"
+    if kind == "number" and isinstance(value, str):
+        try:
+            number = float(value)
+        except ValueError:
+            return value
+        return int(number) if number.is_integer() else number
+    if kind == "money" and isinstance(value, (int, float)) and not isinstance(value, bool):
+        return str(value)
+    return value
+
+
+def named_period(predicate, fields):
+    """The time span a condition on a date names, such as last_month, or None for an ordinary condition."""
+    value = predicate.value
+    if isinstance(value, list) and len(value) == 1:
+        value = value[0]
+    dated = fields.get(predicate.field, {}).get("kind") in ("date", "datetime")
+    return value if dated and predicate.op in ("eq", "in") and value in get_args(PeriodKind) else None
+
+
+def outside(predicate, start, end):
+    """No day of this time span can meet the condition."""
+    if predicate.op == "is_empty":
+        return predicate.value is not False
+    try:
+        day = date.fromisoformat(str(predicate.value)[:10])
+    except ValueError:
+        return False
+    never = {
+        "eq": not start <= day < end,
+        "lt": day <= start,
+        "lte": day < start,
+        "gt": day >= end - timedelta(days=1),
+        "gte": day >= end,
+    }
+    return never.get(predicate.op, False)
+
+
+def without_contradiction(block, date_field):
+    """A named time span and conditions on the same date that exclude each other would show nothing, ever."""
+    start, end = period_bounds(block.period, timezone.localdate()) if block.period else (None, None)
+    if start is None:
+        return block
+    if block.compare:
+        start = previous_bounds(block.period, start, end)[0]
+    on_date = [p for p in block.filters if p.field == date_field]
+    if not any(outside(p, start, end) for p in on_date):
+        return block
+    if block.kind in ("list", "table", "cards", "gallery") and any(p.op == "is_empty" for p in on_date):
+        return block.model_copy(update={"period": None})  # Entries without a date were asked for.
+    return block.model_copy(update={"filters": [p for p in block.filters if p not in on_date]})
 
 
 def scoped_key(*parts):
@@ -59,13 +141,13 @@ class DraftField(FieldDef):
 
 
 def with_own_title(value):
-    """Name entries by a field that can name them, when a model chose a person, a link or tags."""
+    """Name entries by a field that can name them, when a model chose a person, a link or no field at all."""
     if not isinstance(value, dict) or not isinstance(value.get("fields"), list):
         return value
     kinds = {f.get("key"): f.get("kind") for f in value["fields"] if isinstance(f, dict)}
     title = value.get("title_field") or next(iter(kinds), None)
     able = [key for key, kind in kinds.items() if kind not in NAMELESS]
-    if kinds.get(title) in NAMELESS and able:
+    if able and (title not in kinds or kinds[title] in NAMELESS):
         title = next((key for key in able if kinds[key] == "text"), able[0])
     return {**value, "title_field": title}
 
@@ -111,7 +193,7 @@ class DraftBlock(Contract):
     )
     period: PeriodKind | None = Field(
         default=None,
-        description="last_month is the previous calendar month, not last_30_days. Relative dates use this field, never invented absolute date filters.",
+        description="null unless the user names a time span. this_month for the month or monthly; last_month is the previous calendar month, not last_30_days. Relative dates use this field, never a date filter.",
     )
     date_field: Key | None = Field(
         default=None, description="Date field override; otherwise the collection's first date field"
@@ -140,7 +222,7 @@ class DraftBlock(Contract):
     filters: list[Predicate] = Field(
         default_factory=list,
         max_length=4,
-        description="Additional conditions explicitly requested by the user. Usually empty [] when period already selects dates. Never add example conditions or invented dates.",
+        description="Conditions the user puts on the entries, besides the period. Done, unpaid or bought is the yes/no field with op eq and true or false. Without a date, or an empty field, is op is_empty with value true. [] when there are none. Never add example conditions or invented dates.",
     )
     fields: list[Key] = Field(
         default_factory=list,
@@ -157,6 +239,15 @@ class DraftBlock(Contract):
     )
     text: str = Field(default="", max_length=1000)
     date_mode: Literal["date", "yearly"] = "date"
+
+    @model_validator(mode="before")
+    @classmethod
+    def absent_settings(cls, value):
+        """Some constrained decoders write the word null. None of these settings has such a value."""
+        if not isinstance(value, dict):
+            return value
+        settings = ("target", "period", "chart_type", "aggregate", "bucket", "rail")
+        return {k: None if k in settings and v == "null" else v for k, v in value.items()}
 
 
 class PageDraft(Contract):
@@ -179,6 +270,8 @@ class PageDraft(Contract):
         description="Explain any requested feature that cannot be represented; otherwise empty",
     )
 
+    question: str | None = QUESTION
+
     @model_validator(mode="after")
     def unique_block_keys(self):
         keys = [b.key for b in self.blocks if b.key]
@@ -186,13 +279,17 @@ class PageDraft(Contract):
             raise ValueError("Draft block keys must be unique")
         return self
 
-    def to_plan(self, context, occupied=()):
+    def to_plan(self, context, occupied=(), *, policy=None, icon=None):
+        """`policy` belongs to a new space, whose plain blocks show the whole collection."""
+        whole = ("table", "cards", "gallery", "agenda") if policy else ()
         types = {r["key"]: copy.deepcopy(r["body"]) for r in context["resources"] if r["kind"] == "type"}
         old = next(
             (r["body"] for r in context["resources"] if r["kind"] == "page" and r["key"] == self.page_key),
             None,
         )
-        policy = Policy.model_validate(old["policy"]) if old else Policy(read="adults", write="adults")
+        if old:
+            policy = Policy.model_validate(old["policy"])
+        policy = policy or Policy(read="adults", write="adults")
         operations, renamed = [], {}
         # A collection comes after the ones its fields point to.
         waiting, ordered = list(self.new_types), []
@@ -235,6 +332,41 @@ class PageDraft(Contract):
                 raise ValueError(
                     f"Unknown collection {block.type_key}; choose an existing type key or declare it in new_types"
                 )
+            if block.target is not None and float(block.target) <= 0:
+                # Zero is how small models write that there is no goal.
+                block = block.model_copy(update={"target": None})
+            if block.chart_type == "progress" and block.target is None:
+                # Progress needs a goal. Without one, the number or the groups themselves are shown.
+                block = block.model_copy(
+                    update={
+                        "chart_type": "bar" if block.group_by else None,
+                        "kind": "metric" if block.kind == "chart" and not block.group_by else block.kind,
+                    }
+                )
+            spans = [p for p in block.filters if named_period(p, fields)]
+            if spans:
+                # A named time span was written as a condition on the date.
+                rest = [p for p in block.filters if p not in spans]
+                span = {"period": block.period or named_period(spans[0], fields)}
+                block = block.model_copy(update={"filters": rest, **span})
+            if block.group_by and block.target is not None:
+                # A goal is for one number. Groups are what was asked for unless progress is.
+                progress = block.chart_type == "progress"
+                block = block.model_copy(update={"group_by": None} if progress else {"target": None})
+            if block.kind in ("list", "table", "cards", "gallery", "agenda"):
+                if block.kind == "table" and block.group_by and block.aggregate:
+                    # Totals for each group, such as how many per person, are read from a chart.
+                    chart = block.chart_type if block.chart_type not in (None, "progress") else "bar"
+                    block = block.model_copy(update={"kind": "chart", "chart_type": chart})
+                else:
+                    # These blocks show entries. Totals would leave them empty.
+                    nothing = {"aggregate": None, "aggregate_field": None, "group_by": None}
+                    block = block.model_copy(update={**nothing, "bucket": None, "compare": False})
+            if block.kind == "metric" and any(
+                other.kind == "chart" and other.group_by == block.group_by for other in self.blocks
+            ):
+                # The chart already shows these groups. A number beside it is their total.
+                block = block.model_copy(update={"group_by": None, "bucket": None})
             # These explicit data encodings imply their visual form. Keep a small
             # model's grouping/target intent even if it calls the block a metric.
             if block.kind == "metric" and (block.group_by or block.target is not None):
@@ -282,7 +414,8 @@ class PageDraft(Contract):
                 if not date_field:
                     raise ValueError("An agenda requires a date field")
                 component["fields"] = [date_field]
-            if block.kind not in ("form", "text"):
+            if block.kind not in ("form", "text", *whole):
+                block = without_contradiction(block, date_field)
                 aggregate = block.aggregate
                 if block.kind in ("metric", "chart") and not aggregate:
                     aggregate = "sum" if numeric else "count"
@@ -316,7 +449,10 @@ class PageDraft(Contract):
                     ).model_dump()
                 query = Query(
                     type_key=block.type_key,
-                    where=block.filters,
+                    where=[
+                        p.model_copy(update={"value": typed(p.value, fields.get(p.field, {}).get("kind"))})
+                        for p in block.filters
+                    ],
                     period=period,
                     aggregate=aggregate,
                     aggregate_field=numeric if aggregate in ("sum", "avg", "min", "max") else None,
@@ -400,7 +536,7 @@ class PageDraft(Contract):
             if old
             else "",
             order=self.order if self.order is not None else old.get("order", 0) if old else 0,
-            icon=old.get("icon") if old else None,
+            icon=old.get("icon") if old else icon,
             components=components,
             policy=policy,
         )
@@ -411,6 +547,41 @@ class PageDraft(Contract):
             "limitation": self.limitation,
             "operations": operations,
         }
+
+
+def page_schema():
+    """Every setting is named and may be null, so that a small model decides on each one."""
+    schema = simplify_draft(PageDraft.model_json_schema())
+    schema["required"] = list(dict.fromkeys([*schema.get("required", []), "reply", "new_types", "blocks"]))
+    schema["$defs"]["DraftBlock"]["required"] = [
+        "title",
+        "kind",
+        "type_key",
+        "chart_type",
+        "target",
+        "period",
+        "aggregate",
+        "group_by",
+        "top",
+        "others",
+        "bucket",
+        "filters",
+        "compare",
+        "rail",
+    ]
+
+    def null_first(value):
+        if isinstance(value, dict):
+            if "anyOf" in value:
+                value["anyOf"].sort(key=lambda item: item.get("type") != "null")
+            for child in value.values():
+                null_first(child)
+        elif isinstance(value, list):
+            for child in value:
+                null_first(child)
+
+    null_first(schema)
+    return schema
 
 
 def compact_context(context):

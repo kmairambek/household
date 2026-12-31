@@ -6,7 +6,7 @@ from pydantic import Field
 
 from household_sdk.contracts import Contract, FieldDef, Key, Label, Repeat, WorkflowDef
 
-from .page_drafts import free_key
+from .page_drafts import QUESTION, free_key
 from .telegram_messages import message as text_for
 
 Unit = Literal["hour", "day", "week", "month", "year"]
@@ -22,19 +22,11 @@ SCHEDULES = {
 }
 
 
-class ReminderDraft(Contract):
-    summary: str = Field(min_length=1, max_length=240, description="Short audit title")
-    reply: str = Field(default="", max_length=3500, description="Complete concise answer to the user")
-    type_key: Key | None = Field(
-        default=None,
-        description="The existing collection whose entries this is about. null when none of them fits.",
-    )
-    label: Label = Field(description="What to do, in the user's language, such as Water the plants")
-    replaces: Key | None = Field(
-        default=None, description="Key of the existing reminder to change; null for a new reminder"
-    )
+class ReminderTimes(Contract):
+    """When to remind, in words a small model does not mix up."""
+
     schedule: Literal[tuple(SCHEDULES)] = Field(
-        description="birthday_or_anniversary: each year around the day of a saved birthday or anniversary. "
+        description="birthday_or_anniversary: only for a birthday, a wedding day and the like. "
         "on_weekdays: on named weekdays. repeats: again and again, every so many hours, days, weeks, months "
         "or years, also when the user says every month. once_before_a_date: one time for each entry, on or "
         "before its date. once_after_a_date: one time, some days after its date. "
@@ -62,7 +54,7 @@ class ReminderDraft(Contract):
     )
     new_date_field: Label | None = Field(
         default=None,
-        description="Only when date_field is null: a name for the missing field in the user's language, such as Last watered",
+        description="Only when date_field is null: a short name for the missing field in the user's language, saying when it was last done or is next due",
     )
     date_says: Literal["due_next", "done_last"] = Field(
         default="done_last",
@@ -86,22 +78,12 @@ class ReminderDraft(Contract):
         default="self",
         description="self when the user says me. household when the user says us, we, everyone or the family.",
     )
-    limitation: str = Field(
-        default="",
-        max_length=1000,
-        description="A requested part that cannot be represented; otherwise empty",
-    )
 
-    def to_plan(self, types, reminders, occupied=(), locale="en"):
-        """`types` are whole definitions, hidden fields included, so that nothing is lost by adding one."""
-        if self.type_key not in types:
-            raise ValueError("type_key must be one of the existing collections")
-        definition, every = types[self.type_key], None
-        operations, schedule = [], SCHEDULES[self.schedule]
+    def rule(self, label, type_key, fields, locale="en"):
+        """The checked reminder, and the field to add when the collection has no date to count from."""
+        every, schedule, added = None, SCHEDULES[self.schedule], None
         kinds = {
-            f["key"]: f["kind"]
-            for f in definition["fields"]
-            if f["kind"] in ("date", "datetime") and not f.get("hidden")
+            f["key"]: f["kind"] for f in fields if f["kind"] in ("date", "datetime") and not f.get("hidden")
         }
         if schedule == "every":
             diary = self.entries == "newest"
@@ -115,7 +97,7 @@ class ReminderDraft(Contract):
                 if kinds.get(self.until_field) == "date" and self.until_field != self.date_field and not diary
                 else None,
             )
-        field, note = None, ""
+        field = None
         if schedule != "weekly":
             wanted = ["date"] if not every else ["datetime"] if every.unit == "hour" else ["date", "datetime"]
             able = [key for key, kind in kinds.items() if kind in wanted]
@@ -125,23 +107,15 @@ class ReminderDraft(Contract):
                 field = able[0]
             else:
                 coming = every is None or every.date_means == "next"
-                name = self.new_date_field or text_for("next_time" if coming else "last_time", locale=locale)
-                field = free_key(
-                    "next_time" if coming else "last_time", {f["key"] for f in definition["fields"]}
+                name = "next_time" if coming else "last_time"
+                field = free_key(name, {f["key"] for f in fields})
+                added = FieldDef(
+                    key=field, label=self.new_date_field or text_for(name, locale=locale), kind=wanted[0]
                 )
-                added = FieldDef(key=field, label=name, kind=wanted[0]).model_dump()
-                operations.append(
-                    {
-                        "op": "schema.put_type",
-                        "key": self.type_key,
-                        "definition": {**definition, "fields": [*definition["fields"], added]},
-                    }
-                )
-                note = text_for("reminder_new_field", locale=locale, field=name)
         most = every.shortest_days - 1 if every else 365
         rule = WorkflowDef(
-            label=self.label,
-            type_key=self.type_key,
+            label=label,
+            type_key=type_key,
             schedule=schedule,
             every=every,
             date_field=field,
@@ -150,6 +124,43 @@ class ReminderDraft(Contract):
             weekdays=sorted({WEEKDAYS.index(day) for day in self.weekdays}) if schedule == "weekly" else [],
             recipients=self.recipients,
         )
+        return rule, added
+
+
+class ReminderDraft(ReminderTimes):
+    summary: str = Field(min_length=1, max_length=240, description="Short audit title")
+    reply: str = Field(default="", max_length=3500, description="Complete concise answer to the user")
+    type_key: Key | None = Field(
+        default=None,
+        description="The existing collection whose entries this is about. null when none of them fits.",
+    )
+    label: Label = Field(description="What to do, in the user's language, such as Water the plants")
+    replaces: Key | None = Field(
+        default=None, description="Key of the existing reminder to change; null for a new reminder"
+    )
+    limitation: str = Field(
+        default="",
+        max_length=1000,
+        description="A requested part that cannot be represented; otherwise empty",
+    )
+    question: str | None = QUESTION
+
+    def to_plan(self, types, reminders, occupied=(), locale="en"):
+        """`types` are whole definitions, hidden fields included, so that nothing is lost by adding one."""
+        if self.type_key not in types:
+            raise ValueError("type_key must be one of the existing collections")
+        definition, operations, note = types[self.type_key], [], ""
+        rule, added = self.rule(self.label, self.type_key, definition["fields"], locale)
+        if added:
+            fields = [*definition["fields"], added.model_dump()]
+            operations.append(
+                {
+                    "op": "schema.put_type",
+                    "key": self.type_key,
+                    "definition": {**definition, "fields": fields},
+                }
+            )
+            note = text_for("reminder_new_field", locale=locale, field=added.label)
         key = self.replaces if self.replaces in reminders else free_key("reminder", {*reminders, *occupied})
         operations.append({"op": "workflow.put", "key": key, "definition": rule.model_dump()})
         return {
@@ -160,9 +171,15 @@ class ReminderDraft(Contract):
         }
 
 
+# What the model reads and fills in first. Settling the collection before the schedule works better.
+ORDER = ("summary", "reply", "type_key", "label", "replaces")
+
+
 def reminder_schema(context):
     """The draft, narrowed to the collections, dates and reminders this household has."""
     schema = ReminderDraft.model_json_schema()
+    parts = schema["properties"]
+    schema["properties"] = {name: parts[name] for name in (*ORDER, *(n for n in parts if n not in ORDER))}
     types = [r for r in context["resources"] if r["kind"] == "type"]
     dates = [f["key"] for r in types for f in r["body"]["fields"] if f["kind"] in ("date", "datetime")]
     choices = {
@@ -204,7 +221,7 @@ def reminder_context(context):
 
 
 INSTRUCTION = (
-    "Return a ReminderDraft for the reminder the user asks for. Choose the collection whose entries the "
+    "Describe the reminder the user asks for. Choose the collection whose entries the "
     "reminder is about. Take the schedule, the number, the unit, the weekdays and the time from the user's "
     "words, and never invent a time or an end. Choose date_field only when its label says when the thing was "
     "done last, or when it is due; otherwise leave it null and give new_date_field a short name. "

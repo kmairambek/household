@@ -10,6 +10,13 @@ browser's, then the installation's. Record keys stay ASCII. Names and texts peop
    the words people use to ask for something, the second the Telegram messages.
 3. Add the language to `HOUSEHOLD_LOCALES` in `.env` and rebuild.
 
+No code changes: a test adds an invented language from files alone. `small_words` in the first file are
+words that carry no subject, such as "a", "new" or "me". With them the app sees that "make me a new list"
+does not say what to keep, and asks. `every_words`, `number_words` and the words for hour, day, week, month
+and year let it read "every three months" itself. In `number_words` the place in the list is the number,
+and a bar separates forms of the same number, as in `two|other`. Without one of the `early_words`, such as
+"before", nobody is reminded early.
+
 `npm run i18n:check` and `uv run pytest tests/v1` report anything missing. When a message matches none
 of the listed words, the local model decides what it means, and it can never turn a question into a change.
 
