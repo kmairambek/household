@@ -3,7 +3,7 @@ name = "household-runtime"
 version = "0.3.0"
 requires-python = ">=3.12"
 dependencies = [
-    "cryptography>=50,<51",
+    "cryptography>=51.0.1,<52",
     "dj-database-url>=3,<4",
     "django>=5.2,<5.3",
     "django-bolt>=0.11,<0.12",
