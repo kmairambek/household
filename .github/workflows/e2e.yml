@@ -52,7 +52,11 @@ jobs:
       - name: Start isolated simulator stack
         run: docker compose --project-name household-e2e --env-file "$RUNNER_TEMP/household-e2e.env" --profile attachments up -d --build --wait web worker clamav
       - name: Browser acceptance (five-minute suite limit)
-        run: npm run test:e2e
+        # Every journey signs up from one address, which no family does. Clear the sign-up limit meanwhile.
+        run: |
+          compose() { docker compose --project-directory .. --project-name household-e2e --env-file "$RUNNER_TEMP/household-e2e.env" "$@"; }
+          (while sleep 3; do compose exec -T db sh -c 'psql -q -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "delete from household_loginthrottle"' || true; done) &
+          npm run test:e2e
         working-directory: frontend
       - name: Capture service logs
         if: failure()
