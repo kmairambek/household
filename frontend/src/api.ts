@@ -114,7 +114,9 @@ export async function api<T>(
         result?.detail ??
         t("api.request_failed_value", { value1: response.status }),
       response.status,
-      result?.error?.code ?? "request_failed",
+      // The limiter in front of the app answers without a code of its own.
+      result?.error?.code ??
+        (response.status === 429 ? "rate_limited" : "request_failed"),
       result?.error?.params ?? {},
     );
   return result as T;

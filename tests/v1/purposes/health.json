@@ -211,11 +211,7 @@
             }
           }
         }
-      ],
-      "gap": {
-        "run": 4,
-        "blocked_by": "fields.3.kind"
-      }
+      ]
     },
     {
       "id": "pain_scale",
@@ -259,11 +255,7 @@
             }
           }
         }
-      ],
-      "gap": {
-        "run": 4,
-        "blocked_by": "fields.3.min"
-      }
+      ]
     },
     {
       "id": "certificate",

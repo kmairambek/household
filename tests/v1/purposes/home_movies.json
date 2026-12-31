@@ -216,11 +216,7 @@
             ]
           }
         }
-      ],
-      "gap": {
-        "run": 4,
-        "blocked_by": "fields.3.kind"
-      }
+      ]
     },
     {
       "id": "who_is_in_it",
@@ -258,11 +254,7 @@
             ]
           }
         }
-      ],
-      "gap": {
-        "run": 4,
-        "blocked_by": "fields.3.kind"
-      }
+      ]
     },
     {
       "id": "stored_elsewhere",
@@ -300,11 +292,7 @@
             ]
           }
         }
-      ],
-      "gap": {
-        "run": 4,
-        "blocked_by": "fields.3.kind"
-      }
+      ]
     }
   ]
 }

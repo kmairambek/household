@@ -2,9 +2,24 @@ export type FieldDef = {
   key: string;
   label: string;
   kind:
-    "text" | "number" | "money" | "date" | "datetime" | "boolean" | "choice";
+    | "text"
+    | "number"
+    | "money"
+    | "date"
+    | "datetime"
+    | "boolean"
+    | "choice"
+    | "tags"
+    | "link"
+    | "member"
+    | "record";
   required: boolean;
   options: string[];
+  /** For `record`: the collection to choose from. */
+  type_key?: string | null;
+  /** For `number`: the lowest and highest value. */
+  min?: number | null;
+  max?: number | null;
   read: string;
   sealed: boolean;
   hidden?: boolean;
@@ -82,10 +97,21 @@ export type Mutate = (
 ) => Promise<void>;
 export type RecordBody = {
   type_key: string;
-  data: Record<string, string | number | boolean | null>;
+  data: Record<string, string | number | boolean | string[] | null>;
   visibility: string;
 };
-export type RecordItem = Resource<RecordBody>;
+export type RecordItem = Resource<RecordBody> & {
+  /** Titles of the entries this one points to, by field. */
+  titles?: Record<string, string>;
+  /** Fields that point to something this person may not see. */
+  unseen?: string[];
+};
+export type Person = {
+  key: string;
+  name: string;
+  role: string;
+  is_active: boolean;
+};
 export type Receipt = {
   can_undo?: boolean;
   id: string;
@@ -107,7 +133,8 @@ export type State = {
     timezone?: string;
     currency?: string;
   };
-  member: { id: number; name: string; role: string };
+  member: { id: number; name: string; role: string; key?: string };
+  members?: Person[];
   resources: Resource[];
   agent: {
     enabled: boolean;

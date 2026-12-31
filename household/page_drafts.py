@@ -7,6 +7,7 @@ from typing import Annotated, Literal
 from pydantic import Field, model_validator
 
 from household_sdk.contracts import (
+    NAMELESS,
     Aggregate,
     Bucket,
     Chart,
@@ -40,12 +41,50 @@ def free_key(key, occupied):
     return candidate
 
 
+class DraftField(FieldDef):
+    @model_validator(mode="before")
+    @classmethod
+    def only_what_applies(cls, value):
+        """Small models fill in settings of other kinds. Those mean nothing, so they are left out."""
+        if not isinstance(value, dict):
+            return value
+        belongs = {"options": "choice", "type_key": "record", "min": "number", "max": "number"}
+        return {k: v for k, v in value.items() if k not in belongs or value.get("kind") == belongs[k]}
+
+
+def with_own_title(value):
+    """Name entries by a field that can name them, when a model chose a person, a link or tags."""
+    if not isinstance(value, dict) or not isinstance(value.get("fields"), list):
+        return value
+    kinds = {f.get("key"): f.get("kind") for f in value["fields"] if isinstance(f, dict)}
+    title = value.get("title_field") or next(iter(kinds), None)
+    able = [key for key, kind in kinds.items() if kind not in NAMELESS]
+    if kinds.get(title) in NAMELESS and able:
+        title = next((key for key in able if kinds[key] == "text"), able[0])
+    return {**value, "title_field": title}
+
+
+def link_fields(fields, known):
+    """Point linked fields at collections that exist. A name for one that does not is kept as text."""
+    result = []
+    for field in fields:
+        data = field.model_dump()
+        if data["kind"] == "record":
+            data["type_key"] = known.get(data["type_key"])
+            if data["type_key"] is None:
+                data["kind"] = "text"
+        result.append(FieldDef.model_validate(data))
+    return result
+
+
 class NewType(Contract):
     key: Key
     label: Label
     plural: Label
-    fields: list[FieldDef] = Field(min_length=1, max_length=16)
+    fields: list[DraftField] = Field(min_length=1, max_length=16)
     title_field: Key | None = None
+
+    _title = model_validator(mode="before")(with_own_title)
 
 
 class DraftBlock(Contract):
@@ -149,7 +188,14 @@ class PageDraft(Contract):
         )
         policy = Policy.model_validate(old["policy"]) if old else Policy(read="adults", write="adults")
         operations, renamed = [], {}
-        for typ in self.new_types:
+        # A collection comes after the ones its fields point to.
+        waiting, ordered = list(self.new_types), []
+        while waiting:
+            others = {typ.key for typ in waiting}
+            ready = [t for t in waiting if not {f.type_key for f in t.fields} & (others - {t.key})]
+            ordered += ready or waiting
+            waiting = [t for t in waiting if ready and t not in ready]
+        for typ in ordered:
             if typ.key in types:
                 raise ValueError(f"Type {typ.key} already exists; reuse it rather than redeclaring it")
             type_key = renamed[typ.key] = free_key(typ.key, occupied)
@@ -157,7 +203,7 @@ class PageDraft(Contract):
                 label=typ.label,
                 plural=typ.plural,
                 title_field=typ.title_field or typ.fields[0].key,
-                fields=typ.fields,
+                fields=link_fields(typ.fields, {**{key: key for key in types}, **renamed}),
                 policy=policy,
             )
             types[type_key] = definition.model_dump()
@@ -247,7 +293,7 @@ class PageDraft(Contract):
                             (
                                 k
                                 for k, f in fields.items()
-                                if f["kind"] in ("choice", "boolean", "text")
+                                if f["kind"] in ("choice", "boolean", "text", "tags", "member", "record")
                                 and k != types[block.type_key]["title_field"]
                             ),
                             None,
@@ -371,7 +417,10 @@ def compact_context(context):
                 "key": r["key"],
                 "label": r["body"]["label"],
                 "fields": [
-                    {k: f[k] for k in ("key", "label", "kind", "options", "required") if k in f}
+                    {
+                        **{k: f[k] for k in ("key", "label", "kind", "options", "required") if k in f},
+                        **{k: f[k] for k in ("type_key", "min", "max") if f.get(k) is not None},
+                    }
                     for f in r["body"]["fields"]
                 ],
             }

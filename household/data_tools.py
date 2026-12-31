@@ -25,6 +25,8 @@ from .kernel import (
     transaction_actor,
     validate_data,
 )
+from .queries import entries_with_text
+from .references import add_titles, choices, find, members
 
 
 class ExportInput(Contract):
@@ -42,10 +44,19 @@ class SearchInput(Contract):
     limit: int = Field(default=30, ge=1, le=100)
 
 
-def parse_value(field, value):
+FORMULA = ("=", "+", "-", "@")
+
+
+def parse_value(field, value, known):
     if value == "":
         return None
     kind = field["kind"]
+    if kind == "tags":
+        return [tag for tag in (" ".join(part.split()) for part in value.split(",")) if tag] or None
+    if kind in ("member", "record"):
+        # The export writes an apostrophe before text a spreadsheet would run as a formula.
+        guarded = value.startswith("'") and value[1:].lstrip().startswith(FORMULA)
+        return find(field, known[field["key"]], value[1:] if guarded else value)
     if kind == "number":
         try:
             number = float(value)
@@ -70,6 +81,7 @@ def export_rows(actor, type_key):
     if result["truncated"]:
         fail("export_limit", "Export is limited to 200 rows per type.", 422, {"limit": 200})
     fields = [f for f in typ.body["fields"] if field_visible(actor, f, typ.owner_id)]
+    people = {m["key"]: m["name"] for m in members(actor)}
     output = io.StringIO(newline="")
     writer = csv.writer(output)
     writer.writerow([f["key"] for f in fields])
@@ -77,14 +89,20 @@ def export_rows(actor, type_key):
         values = []
         for field in fields:
             value = row["body"]["data"].get(field["key"])
+            if value is not None and field["kind"] == "record":
+                value = row["titles"][field["key"]]
+            elif value is not None and field["kind"] == "member":
+                value = people.get(value)
             if value is None:
                 value = ""
             elif isinstance(value, bool):
                 value = "true" if value else "false"
-            elif (
+            elif isinstance(value, list):
+                value = ", ".join(value)
+            if (
                 isinstance(value, str)
-                and field["kind"] in ("text", "choice")
-                and value.lstrip().startswith(("=", "+", "-", "@"))
+                and field["kind"] in ("text", "choice", "tags", "member", "record")
+                and value.lstrip().startswith(FORMULA)
             ):
                 value = "'" + value  # spreadsheet formula injection protection
             values.append(value)
@@ -108,6 +126,9 @@ def import_rows(actor, data):
     if not headers or len(set(headers)) != len(headers) or set(headers) - fields.keys():
         fail("csv_headers", "CSV headers must be unique field keys from this type.", 422)
     operations = []
+    known = {
+        key: choices(actor, fields[key]) for key in headers if fields[key]["kind"] in ("member", "record")
+    }
     prefix = (
         "csv_"
         + hashlib.sha256(
@@ -120,7 +141,7 @@ def import_rows(actor, data):
                 fail("import_limit", "Import is limited to 200 rows.", 422, {"limit": 200})
             if None in row or any(value is None for value in row.values()):
                 fail("csv_row", "A CSV row has the wrong number of cells.", 422, {"row": index + 2})
-            values = {key: parse_value(fields[key], value) for key, value in row.items()}
+            values = {key: parse_value(fields[key], value, known) for key, value in row.items()}
             validate_data(actor, typ, values, actor.id, values.keys())
             operations.append(
                 {
@@ -162,29 +183,12 @@ def search_rows(actor, text, limit=30):
     ]
     output, truncated = [], len(types) > 25
     for typ in types[:25]:
-        title = next(f for f in typ.body["fields"] if f["key"] == typ.body["title_field"])
-        if (
-            title["kind"] != "text"
-            or title["read"] == "private"
-            or not field_visible(actor, title, typ.owner_id)
-        ):
-            continue
-        result = query_rows(
-            actor,
-            Query.model_validate(
-                {
-                    "type_key": typ.key,
-                    "where": [{"field": title["key"], "op": "contains", "value": text}],
-                    "limit": min(limit, 100),
-                }
-            ),
-        )
-        truncated = truncated or result["truncated"]
-        for record in result["rows"]:
-            if len(output) == limit:
-                truncated = True
-                break
-            output.append({"type_key": typ.key, "type_label": typ.body["label"], "record": record})
+        found, more = entries_with_text(actor, typ, text, limit - len(output))
+        truncated = truncated or more
+        output += [
+            {"type_key": typ.key, "type_label": typ.body["label"], "matched": field, "record": record}
+            for field, record in found
+        ]
     return {"items": output, "truncated": truncated}
 
 
@@ -193,7 +197,8 @@ def record_detail(actor, key):
     _, actor = transaction_actor(actor)
     obj = get_resource(actor, "record", key)
     require_read(actor, obj)
-    return {"record": serialize(actor, obj)}
+    typ = get_resource(actor, "type", obj.body["type_key"])
+    return {"record": add_titles(actor, typ, [serialize(actor, obj, record_type=typ)])[0]}
 
 
 def register_data_routes(api, db_endpoint):

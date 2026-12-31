@@ -252,11 +252,7 @@
             ]
           }
         }
-      ],
-      "gap": {
-        "run": 4,
-        "blocked_by": "fields.4.kind"
-      }
+      ]
     },
     {
       "id": "receipt",

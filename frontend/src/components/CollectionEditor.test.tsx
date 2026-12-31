@@ -64,6 +64,39 @@ it("creates a private collection, its page and form in one change", async () => 
   });
   expect(onSaved).toHaveBeenCalledWith(put.key, put.key);
 });
+it("points a field to another collection and bounds a number", async () => {
+  const { sent } = setup();
+  type_("What do you want to keep?", "Loans");
+  type_("What is one entry called?", "Loan");
+  fireEvent.click(screen.getByRole("button", { name: "Add a field" }));
+  fireEvent.click(screen.getByRole("button", { name: "Add a field" }));
+  const [, book, stars] = screen.getAllByLabelText("Field");
+  fireEvent.change(book, { target: { value: "Book" } });
+  fireEvent.change(stars, { target: { value: "Stars" } });
+  const kind = (index: number, value: string) =>
+    fireEvent.change(screen.getAllByLabelText("Kind of value")[index], {
+      target: { value },
+    });
+  kind(1, "record");
+  kind(2, "number");
+  type_("Lowest value", "1");
+  type_("Highest value", "5");
+  fireEvent.change(screen.getByLabelText(/^Collection to choose from/), {
+    target: { value: "books" },
+  });
+  // Nothing but words of its own can name an entry.
+  expect(screen.getAllByLabelText("Names the entry")[1]).toBeDisabled();
+  expect(
+    screen.getAllByRole("option", { name: "Entry from another collection" })[0],
+  ).toBeDisabled();
+  fireEvent.click(screen.getByRole("button", { name: "Create collection" }));
+  await waitFor(() => expect(sent()).toHaveLength(2));
+  expect(sent()[0].definition.fields).toMatchObject([
+    { type_key: null, min: null, max: null },
+    { kind: "record", type_key: "books", min: null },
+    { kind: "number", type_key: null, min: 1, max: 5 },
+  ]);
+});
 it("edits labels, order and hiding while protecting saved values", async () => {
   const { sent, onSaved } = setup({ type });
   expect(screen.getAllByLabelText("Kind of value")[0]).toBeDisabled();

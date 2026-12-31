@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+**Fields that fit real life.** A field can hold a person, an entry from another collection, several tags
+or a web address, and a number can have a lowest and highest value. Lists, forms, filters, charts, search,
+CSV and the assistant all understand them. The title of an entry somebody may not read is never shown.
+
+**Search looks everywhere you can see**, not only at titles, and says which field matched.
+
+**Garage and Meals** link their entries with fields. Spaces made from the older templates keep working.
+
+**Fixes.** Wide tables no longer stretch the page on a phone. Too many sign-in attempts now say to wait
+instead of blaming the connection.
+
 **Connect Claude or ChatGPT.** Outside assistants can read a household and change it through `/mcp`, after
 the owner allows it and each person agrees on a page in the app. They propose first, and every change can be
 undone. Desktop programs can use `scripts/mcp_bridge.py`. See docs/integrations.md.

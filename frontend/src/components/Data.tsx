@@ -17,14 +17,7 @@ import {
 } from "lucide-react";
 import { api, newKey } from "../api";
 import type { Filter } from "../queryGrammar";
-import {
-  errorText,
-  format,
-  formatValue,
-  dateTimeInput,
-  dateTimeValue,
-  moneyInput,
-} from "../utils";
+import { entryText, errorText, format, formatValue } from "../utils";
 import type {
   Component,
   State,
@@ -35,6 +28,7 @@ import type {
   FieldDef,
   Mutate,
 } from "../types";
+import { FieldInput, FieldValue, writtenValue } from "./Fields";
 import { Icon, Empty } from "./ui";
 export function Block({
   component: c,
@@ -217,11 +211,7 @@ export function Block({
                       <span key={f.key}>
                         {tr("chart.label_value", {
                           label: f.label,
-                          value: formatValue(
-                            f,
-                            r.body.data[f.key],
-                            state.household,
-                          ),
+                          value: entryText(f, r, state),
                         })}
                       </span>
                     ))}
@@ -245,7 +235,7 @@ export function Block({
                 .map((f) => (
                   <span key={f.key}>
                     {f.label}
-                    <b>{formatValue(f, r.body.data[f.key], state.household)}</b>
+                    <b>{entryText(f, r, state)}</b>
                   </span>
                 ))}
             </button>
@@ -269,7 +259,7 @@ export function Block({
                 <tr key={r.key}>
                   {fields.map((f) => (
                     <td key={f.key}>
-                      {formatValue(f, r.body.data[f.key], state.household)}
+                      <FieldValue field={f} record={r} state={state} />
                     </td>
                   ))}
                   <td>
@@ -431,6 +421,8 @@ export function RecordForm({
   const formRef = useRef<HTMLFormElement>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  // Starts every input again after an entry was added.
+  const [added, setAdded] = useState(0);
   const createKey = useRef("r_" + newKey().replaceAll("-", ""));
   // The fields keep the values this form opened with, even when a newer entry arrives behind it.
   const [opened] = useState(record?.version);
@@ -464,22 +456,8 @@ export function RecordForm({
     const data: Record<string, unknown> = {};
     try {
       for (const f of available) {
-        const v = values.get(f.key);
-        data[f.key] =
-          f.kind === "boolean"
-            ? v === "on"
-            : v === ""
-              ? null
-              : f.kind === "money"
-                ? moneyInput(String(v))
-                : f.kind === "number"
-                  ? Number(v)
-                  : f.kind === "datetime"
-                    ? dateTimeValue(
-                        String(v),
-                        state.household.timezone || "UTC",
-                      )
-                    : v;
+        const value = writtenValue(f, values, state);
+        if (value !== undefined) data[f.key] = value;
       }
       await onSave(
         [
@@ -504,6 +482,7 @@ export function RecordForm({
       );
       if (!record) {
         form.reset();
+        setAdded((count) => count + 1);
         createKey.current = "r_" + newKey().replaceAll("-", "");
       }
     } catch (e) {
@@ -526,7 +505,7 @@ export function RecordForm({
       {available.map((f) => (
         <label
           className={`field ${f.kind === "boolean" ? "checkbox-field" : ""}`}
-          key={`${record?.key ?? "new"}:${f.key}`}
+          key={`${record?.key ?? "new"}:${added}:${f.key}`}
         >
           {f.label}
           {f.required && (
@@ -535,53 +514,13 @@ export function RecordForm({
               *
             </span>
           )}
-          {f.kind === "choice" ? (
-            <select
-              name={f.key}
-              required={f.required}
-              defaultValue={String(record?.body.data[f.key] ?? "")}
-              disabled={!editable}
-            >
-              <option value="">{tr("data.choose")}</option>
-              {f.options.map((o) => (
-                <option key={o}>{o}</option>
-              ))}
-            </select>
-          ) : f.kind === "boolean" ? (
-            <input
-              type="checkbox"
-              name={f.key}
-              defaultChecked={Boolean(record?.body.data[f.key])}
-              disabled={!editable}
-            />
-          ) : (
-            <input
-              name={f.key}
-              required={f.required}
-              disabled={!editable}
-              maxLength={4000}
-              type={
-                f.kind === "date"
-                  ? "date"
-                  : f.kind === "datetime"
-                    ? "datetime-local"
-                    : f.kind === "number"
-                      ? "number"
-                      : "text"
-              }
-              step={f.kind === "number" ? "any" : undefined}
-              inputMode={f.kind === "money" ? "decimal" : undefined}
-              placeholder={f.kind === "money" ? "0.00" : undefined}
-              defaultValue={
-                f.kind === "datetime" && record?.body.data[f.key]
-                  ? dateTimeInput(
-                      String(record.body.data[f.key]),
-                      state.household.timezone || "UTC",
-                    )
-                  : String(record?.body.data[f.key] ?? "")
-              }
-            />
-          )}
+          <FieldInput
+            field={f}
+            typeKey={type.key}
+            record={record}
+            state={state}
+            editable={editable}
+          />
         </label>
       ))}
       {editable && ownsEntry && (

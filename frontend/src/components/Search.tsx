@@ -2,7 +2,7 @@ import { t } from "../i18n";
 import { useRef, useState, useEffect } from "react";
 import { Search } from "lucide-react";
 import { api } from "../api";
-import { errorText, formatValue } from "../utils";
+import { entryText, errorText, formatValue } from "../utils";
 import type { State, RecordItem, Resource, TypeDef } from "../types";
 export function SearchView({
   state,
@@ -13,7 +13,12 @@ export function SearchView({
 }) {
   const [text, setText] = useState("");
   const [items, setItems] = useState<
-    { type_key: string; type_label: string; record: RecordItem }[]
+    {
+      type_key: string;
+      type_label: string;
+      matched?: string;
+      record: RecordItem;
+    }[]
   >([]);
   const [searched, setSearched] = useState(false);
   const [truncated, setTruncated] = useState(false);
@@ -75,6 +80,9 @@ export function SearchView({
           const type = state.resources.find(
             (type) => type.kind === "type" && type.key === item.type_key,
           ) as Resource<TypeDef> | undefined;
+          const matched =
+            item.matched !== type?.body.title_field &&
+            type?.body.fields.find((field) => field.key === item.matched);
           return (
             type && (
               <button
@@ -91,7 +99,14 @@ export function SearchView({
                     state.household,
                   )}
                 </strong>
-                <small>{item.type_label}</small>
+                <small>
+                  {matched
+                    ? `${item.type_label} · ${t("chart.label_value", {
+                        label: matched.label,
+                        value: entryText(matched, item.record, state),
+                      })}`
+                    : item.type_label}
+                </small>
               </button>
             )
           );

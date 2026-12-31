@@ -1,4 +1,4 @@
-import type { Component, PageDef, Resource, State } from "./types";
+import type { Component, FieldDef, PageDef, Resource, State } from "./types";
 
 export const periods = [
   "this_week",
@@ -20,6 +20,30 @@ export type Filter = {
     "eq" | "ne" | "lt" | "lte" | "gt" | "gte" | "contains" | "in" | "is_empty";
   value: Scalar | Scalar[];
 };
+const equal: Filter["op"][] = ["eq", "ne"];
+const ordered: Filter["op"][] = ["lt", "lte", "gt", "gte"];
+/** The comparisons that make sense for a kind of field. The server refuses the others. */
+export function operators(kind: FieldDef["kind"]): Filter["op"][] {
+  const middle: Filter["op"][] =
+    kind === "text"
+      ? [...ordered, "contains"]
+      : ["tags", "link", "record"].includes(kind)
+        ? ["contains"]
+        : ["member", "boolean"].includes(kind)
+          ? []
+          : ordered;
+  return [...equal, ...middle, "in", "is_empty"];
+}
+export const groupable: FieldDef["kind"][] = [
+  "date",
+  "datetime",
+  "text",
+  "choice",
+  "boolean",
+  "tags",
+  "member",
+  "record",
+];
 export type QuerySpec = {
   type_key: string;
   where: Filter[];

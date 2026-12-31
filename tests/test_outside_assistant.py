@@ -154,3 +154,33 @@ def test_a_proposal_belongs_to_one_person_and_notices_later_changes(home, django
     with pytest.raises(KernelError) as refused:
         call_tool(home, "apply_change", {"proposal_id": proposal["proposal_id"]})
     assert refused.value.code == "version_conflict"
+
+
+def test_people_and_linked_entries_have_no_names_outside(home):
+    people = [
+        field("title", required=True),
+        {"key": "who", "label": "Who", "kind": "member"},
+        {"key": "book", "label": "Book", "kind": "record", "type_key": "book"},
+    ]
+    operations = [
+        {
+            "op": "schema.put_type",
+            "key": "loan",
+            "definition": {"label": "Loan", "plural": "Loans", "title_field": "title", "fields": people},
+        },
+        {
+            "op": "records.create",
+            "key": "first",
+            "type_key": "loan",
+            "data": {"title": "First", "who": f"member_{home.pk}", "book": "one"},
+        },
+    ]
+    proposal = call_tool(home, "propose_change", {"summary": "Loans", "operations": operations})
+    home.household.refresh_from_db()
+    call_tool(home, "apply_change", {"proposal_id": proposal["proposal_id"]})
+    home.household.refresh_from_db()
+    assert call_tool(home, "describe_household", {})["members"] == [{"key": f"member_{home.pk}", "you": True}]
+    query = {"type_key": "loan", "aggregate": "count", "group_by": {"field": "who"}}
+    found = call_tool(home, "find_entries", query)
+    assert found["rows"][0]["titles"] == {"book": "Atlas"}
+    assert found["groups"][0]["label"] == f"member_{home.pk}" and "Alex" not in str(found)

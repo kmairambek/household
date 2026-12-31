@@ -86,7 +86,7 @@ def test_postgres_runtime_role_is_fail_closed_without_scope(owner, another_home)
                 ProviderAccount.objects.create(
                     household=another_home.household, member=another_home, host_id="urn:uuid:other"
                 )
-            assert Resource.objects.count() == 10
+            assert Resource.objects.count() == 8
             assert FileObject.objects.count() == 1
             assert TelegramChat.objects.count() == 1
             assert NotificationDelivery.objects.count() == 1

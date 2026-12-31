@@ -45,6 +45,7 @@ from .planning import (
     simplify_draft,
     validate_intent,
 )
+from .references import people_for_model, resolve_names, say_names, with_names
 from .telegram_messages import message as text_for
 
 
@@ -548,6 +549,9 @@ def ensure_channel(actor, telegram_account_id=None):
             fail("channel_revoked", "The Telegram connection changed during this turn", 409)
 
 
+UNRESOLVED = ("no_match", "several_matches", "unknown_entry")
+
+
 def ensure_device(actor, device_session_id=None):
     """Called inside the turn transaction, before taking the household lock.
 
@@ -609,7 +613,9 @@ def read_for_agent(actor, queries, *, cloud=False, telegram_account_id=None, dev
     output = []
     for query in queries:
         query = query.model_copy(update={"limit": min(query.limit, 25)})
+        resolve_names(actor, queries=[query])
         result = query_rows(actor, query, cloud=cloud)
+        with_names(actor, get_resource(actor, "type", query.type_key), result["rows"], cloud)
         for row in result["rows"]:
             del row["version"]
         output.append({"query": query.model_dump(), "result": result})
@@ -739,6 +745,10 @@ def run_turn(
         # The assistant sees what forms ask for. Saved values of hidden fields stay as they are.
         full_types = {r["key"]: r["body"] for r in trusted_context["resources"] if r["kind"] == "type"}
         context, trusted_context = without_hidden(context), without_hidden(trusted_context)
+        context["member"] = {k: v for k, v in context["member"].items() if k != "key"}
+        del context["members"]
+        if any(f["kind"] == "member" for typ in full_types.values() for f in typ["fields"]):
+            context["members"] = people_for_model(actor, message, info["cloud"])
         if current_page_key is not None:
             context["current_page_key"] = current_page_key
         from .localization import match_locale, resolve_locale
@@ -933,6 +943,7 @@ def run_turn(
                     current = ensure_turn_authority(actor, info, telegram_account_id, device_session_id)
                     change = None
                     if plan.operations:
+                        resolve_names(current, plan.operations)
                         req = ChangeRequest(
                             expected_version=context["household"]["version"],
                             idempotency_key="agent:" + key,
@@ -941,11 +952,14 @@ def run_turn(
                         )
                         change = execute(current, req, source=source)
                     result = {
-                        "message": (plan.reply or plan.summary)
-                        + (
-                            ("\n\n" + plan.limitation)
-                            if plan.limitation and plan.limitation not in (plan.reply or plan.summary)
-                            else ""
+                        "message": say_names(
+                            current,
+                            (plan.reply or plan.summary)
+                            + (
+                                ("\n\n" + plan.limitation)
+                                if plan.limitation and plan.limitation not in (plan.reply or plan.summary)
+                                else ""
+                            ),
                         )
                         + (audience_note(plan, full_types, locale) if change else ""),
                         "limitation": plan.limitation,
@@ -959,6 +973,9 @@ def run_turn(
                     return finish_turn(current, turn, "completed", result)
             except (ValidationError, KernelError) as exc:
                 if corrections or info["simulator"] or isinstance(exc, KernelError) and exc.status == 409:
+                    raise
+                # Whether an entry with that title exists is itself something saved here.
+                if info["cloud"] and not info["reads_enabled"] and getattr(exc, "code", "") in UNRESOLVED:
                     raise
                 corrections += 1
                 if not draft_turn:

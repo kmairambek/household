@@ -61,6 +61,12 @@
             "required": true
           },
           {
+            "key": "vehicle",
+            "label": "$t:text.0",
+            "kind": "record",
+            "type_key": "vehicle"
+          },
+          {
             "key": "expires",
             "label": "$t:text.12",
             "kind": "date",
@@ -89,6 +95,12 @@
             "required": true
           },
           {
+            "key": "vehicle",
+            "label": "$t:text.0",
+            "kind": "record",
+            "type_key": "vehicle"
+          },
+          {
             "key": "date",
             "label": "$t:text.17",
             "kind": "date",
@@ -101,13 +113,6 @@
           }
         ]
       }
-    },
-    {
-      "op": "schema.put_relation",
-      "key": "vehicle_renewal",
-      "label": "$t:text.19",
-      "from_type": "vehicle",
-      "to_type": "renewal"
     },
     {
       "op": "query.save",
@@ -192,15 +197,9 @@
       "data": {
         "title": "$t:text.22",
         "expires": "$date:today+24",
-        "amount": "480.00"
+        "amount": "480.00",
+        "vehicle": "toyota"
       }
-    },
-    {
-      "op": "records.link",
-      "key": "toyota_insurance",
-      "relation_key": "vehicle_renewal",
-      "from_key": "toyota",
-      "to_key": "insurance"
     }
   ],
   "strings": {
@@ -224,7 +223,6 @@
       "text.16": "What was done?",
       "text.17": "Service date",
       "text.18": "Cost",
-      "text.19": "Vehicle renewal",
       "text.20": "Toyota",
       "text.21": "Hybrid",
       "text.22": "Toyota insurance",
@@ -257,7 +255,6 @@
       "text.16": "Что сделано?",
       "text.17": "Дата обслуживания",
       "text.18": "Стоимость",
-      "text.19": "Продление для автомобиля",
       "text.20": "Toyota",
       "text.21": "Гибрид",
       "text.22": "Страховка Toyota",

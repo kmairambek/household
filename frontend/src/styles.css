@@ -919,6 +919,8 @@ small {
 }
 .table-scroll {
   overflow: auto;
+  /* Keeps labels for screen readers inside, so they cannot widen the page. */
+  position: relative;
 }
 table {
   width: 100%;
@@ -3122,4 +3124,54 @@ html[dir="rtl"] .assistant-panel {
 .connection-note + .button-row,
 .connection-note + form {
   margin-top: 18px;
+}
+
+.tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.field .tags {
+  margin-top: 8px;
+}
+.tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 9px;
+  border-radius: 99px;
+  background: var(--accent-soft);
+  color: var(--ink);
+  font-size: 12px;
+}
+.tag button {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  margin-inline-end: -8px;
+  border: 0;
+  background: none;
+  color: inherit;
+}
+.web-link {
+  overflow-wrap: anywhere;
+}
+.field > .web-link {
+  display: inline-block;
+  padding: 10px 0;
+}
+.field > small,
+.field-options > small {
+  display: block;
+  margin-top: 6px;
+  color: var(--muted);
+}
+.field > input[type="search"] {
+  margin-top: 8px;
+}
+.field-limits {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px 14px;
 }

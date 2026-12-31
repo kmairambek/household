@@ -12,6 +12,7 @@ from .kernel import (
     fail,
     field_visible,
     get_resource,
+    outside_limits,
     readable,
     require_read,
     require_write,
@@ -23,6 +24,7 @@ from .kernel import (
 )
 from .models import Resource
 from .queries import query_fields
+from .references import check_target
 
 CONFIG_KINDS = ("type", "page", "query", "relation", "workflow")
 
@@ -42,7 +44,7 @@ def check_type_change(actor, key, old, new):
         changed = fields.get(name)
         if changed is None:
             refuse("field_removed", f"Hide {label} instead of removing it, so saved values stay", field=label)
-        if changed["kind"] != field["kind"]:
+        if changed["kind"] != field["kind"] or changed["type_key"] != field.get("type_key"):
             refuse("field_kind_fixed", f"{label} already holds another kind of value", field=label)
         if any(changed[part] != field[part] for part in ("read", "sealed")):
             refuse("field_policy_fixed", f"Who can see {label} is fixed once it exists", field=label)
@@ -54,6 +56,7 @@ def check_type_change(actor, key, old, new):
             )
         # Archived entries count: they can come back.
         check_options(actor, key, field, changed)
+        check_limits(actor, key, field, changed)
     for name in fields.keys() - before.keys():
         if fields[name]["required"]:
             refuse(
@@ -87,6 +90,28 @@ def check_options(actor, type_key, old, new, **only):
         )
 
 
+def check_limits(actor, type_key, old, new, **only):
+    if new["kind"] != "number" or all(new.get(end) == old.get(end) for end in ("min", "max")):
+        return
+    found = saved_values(actor, type_key, old["key"], **only).filter(saved__isnull=False)
+    outside = sorted({n for n in map(float, found.values_list("saved", flat=True)) if outside_limits(new, n)})
+    if outside:
+        values = ", ".join(f"{n:g}" for n in outside[:5]) + ("…" if len(outside) > 5 else "")
+        refuse(
+            "limit_in_use",
+            f"Saved entries hold {values}. Choose limits for {old['label']} that include them",
+            field=old["label"],
+            values=values,
+        )
+
+
+def check_fields(actor, key, definition):
+    """A field that points to a collection needs that collection, and is seen by nobody who cannot see it."""
+    for field in definition["fields"]:
+        if field["type_key"] not in (None, key) and not field["hidden"]:
+            check_target(actor, field, definition["policy"]["read"])
+
+
 def check_type_undo(actor, obj, before, after, since):
     """Taking a change back must leave every live entry valid, whoever added it later."""
     if after["archived"]:
@@ -117,6 +142,7 @@ def check_type_undo(actor, obj, before, after, since):
                 field=label,
             )
         check_options(actor, obj.key, field, earlier, archived=False)
+        check_limits(actor, obj.key, field, earlier, archived=False)
 
 
 def check_page(actor, definition: PageDef):
@@ -200,6 +226,9 @@ def works(obj):
         elif obj.kind == "relation":
             for key in (body["from_type"], body["to_type"]):
                 get_resource(actor, "type", key)
+        elif obj.kind == "type":
+            for key in linked_types(obj):
+                get_resource(actor, "type", key)
         return True
     except (KernelError, ValueError):
         return False
@@ -209,7 +238,7 @@ def affected(actor, touched):
     """Live configuration among these items or built on them, and whether it works."""
     found = {}
     for kind, key in touched:
-        if kind in ("page", "query", "relation", "workflow"):
+        if kind in CONFIG_KINDS:
             for obj in resources(actor).filter(kind=kind, key=key, archived=False):
                 found[(kind, key)] = obj
         for obj in dependents(actor, kind, key):
@@ -271,6 +300,13 @@ def label_of(obj):
     return obj.body.get("plural") or obj.body.get("title") or obj.body.get("label") or obj.key
 
 
+def linked_types(typ):
+    """The other collections whose entries can be chosen in this one. A hidden field asks for nothing."""
+    return {
+        field["type_key"] for field in typ.body["fields"] if field.get("type_key") and not field.get("hidden")
+    } - {typ.key}
+
+
 def dependents(actor, kind, key):
     """Live configuration that stops working without this item."""
 
@@ -281,9 +317,11 @@ def dependents(actor, kind, key):
             return key in (obj.body["from_type"], obj.body["to_type"])
         if obj.kind == "page":
             return any(c.get("type_key") == key for c in obj.body["components"])
+        if obj.kind == "type":
+            return key in linked_types(obj)
         return obj.body["type_key"] == key
 
-    kinds = {"query": ["page"], "type": ["page", "query", "relation", "workflow"]}.get(kind, [])
+    kinds = {"query": ["page"], "type": ["page", "query", "relation", "type", "workflow"]}.get(kind, [])
     return [
         obj for obj in resources(actor).filter(kind__in=kinds, archived=False).order_by("key") if uses(obj)
     ]
@@ -374,9 +412,22 @@ def missing_parts(actor, obj):
         types = {q.body["type_key"] for q in queries} | {c.get("type_key") for c in body["components"]}
         needed = [q for q in queries if q.archived]
     else:
-        types = {body.get(name) for name in ("type_key", "from_type", "to_type")}
+        types = linked_types(obj) if obj.kind == "type" else set()
+        types |= {body.get(name) for name in ("type_key", "from_type", "to_type")}
         needed = []
-    return [*resources(actor).filter(kind="type", key__in=types - {None}, archived=True), *needed]
+    return [*removed_types(actor, types - {None}), *needed]
+
+
+def removed_types(actor, keys, path=()):
+    """These collections if they were removed, each after the ones its own fields point to."""
+    found = []
+    for typ in resources(actor).filter(kind="type", key__in=keys, archived=True).order_by("key"):
+        if typ.key in path:
+            continue
+        for item in (*removed_types(actor, linked_types(typ), (*path, typ.key)), typ):
+            if all(item.key != other.key for other in found):
+                found.append(item)
+    return found
 
 
 def apply_config_op(actor, op, changes):
@@ -411,6 +462,9 @@ def apply_config_op(actor, op, changes):
         elif op.kind == "relation":
             for key in (obj.body["from_type"], obj.body["to_type"]):
                 require_read(actor, get_resource(actor, "type", key))
+        elif op.kind == "type":
+            for key in linked_types(obj):
+                get_resource(actor, "type", key)
     except KernelError:
         refuse("config_needs_other", "Bring back the collection it uses first")
     write_resource(actor, op.kind, op.key, obj.body, changes)

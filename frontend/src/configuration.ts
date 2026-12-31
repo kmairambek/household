@@ -1,5 +1,5 @@
 import { newKey } from "./keys";
-import type { Component, PageDef, Resource, State } from "./types";
+import type { Component, PageDef, Resource, State, TypeDef } from "./types";
 
 /** A readable, unused technical key. People see labels, never keys. */
 export function makeKey(label: string, fallback = "entry") {
@@ -92,6 +92,25 @@ export function removalPlan(state: State, kind: ConfigKind, key: string) {
   )) {
     names.push(String(link.body.label));
     operations.push(archive("relation", link.key));
+  }
+  // Other collections keep what they saved. They only stop asking for an entry of this one.
+  for (const other of live("type") as Resource<TypeDef>[]) {
+    if (
+      other.key === key ||
+      !other.body.fields.some((f) => f.type_key === key && !f.hidden)
+    )
+      continue;
+    names.push(other.body.plural);
+    operations.push({
+      op: "schema.put_type",
+      key: other.key,
+      definition: {
+        ...other.body,
+        fields: other.body.fields.map((f) =>
+          f.type_key === key ? { ...f, hidden: true, required: false } : f,
+        ),
+      },
+    });
   }
   operations.push(archive("type", key));
   return { names, operations };

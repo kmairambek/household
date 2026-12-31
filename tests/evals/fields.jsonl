@@ -1,0 +1,7 @@
+{"id": 1, "locale": "en", "request": "Add a chore: clean the kitchen, it is Robin's turn.", "entry": {"type_key": "chore", "turn": "Robin"}}
+{"id": 2, "locale": "ru", "request": "Добавь клип «День рождения» в альбом «Лето», на нём Анна и Борис.", "entry": {"type_key": "clip", "album": "Лето", "people": ["Анна", "Борис"]}}
+{"id": 3, "locale": "en", "request": "Add the clip Sea, it is at https://nas.example/sea.mp4", "entry": {"type_key": "clip", "address": "https://nas.example/sea.mp4"}}
+{"id": 4, "locale": "en", "request": "Which chores are for Mira?", "expect": "nothing", "reply": "Windows"}
+{"id": 5, "locale": "en", "page": "home", "request": "Add a bar chart to this page that counts chores by whose turn it is.", "group_by": "turn"}
+{"id": 6, "locale": "en", "request": "Track restaurants we like: name, several cuisines as tags, the website and a rating from 1 to 5.", "kinds": ["text", "tags", "link", "number"], "limits": [1, 5]}
+{"id": 7, "locale": "ru", "request": "Заведи список домашних дел: что сделать, кто из нашей семьи делает и до какого дня.", "kinds": ["text", "member", "date"]}

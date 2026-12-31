@@ -57,6 +57,16 @@ it("preserves HTTP error status and safe server message", async () => {
   });
   await expect(api("/changes", {})).rejects.toBeInstanceOf(APIError);
 });
+it("says to wait when too many requests were refused without a code", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn().mockResolvedValue(new Response("slow down", { status: 429 })),
+  );
+  await expect(api("/auth/register", {})).rejects.toMatchObject({
+    status: 429,
+    code: "rate_limited",
+  });
+});
 it("preserves structured error code and parameters for localized messages", async () => {
   vi.stubGlobal(
     "fetch",

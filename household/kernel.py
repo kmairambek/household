@@ -4,8 +4,10 @@ import copy
 import hashlib
 import json
 import math
+import re
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
+from urllib.parse import urlsplit
 
 from django.db import connection, transaction
 from django.db.models import Q
@@ -144,6 +146,39 @@ def serialize(actor, obj, cloud=False, *, record_type=None):
     }
 
 
+def web_address(value):
+    """A public-style https address a browser can open. Never one that carries a password."""
+    if not isinstance(value, str) or len(value) > 2000 or not value.isprintable() or " " in value:
+        return False
+    try:
+        parts = urlsplit(value)
+        return parts.scheme == "https" and bool(parts.hostname) and parts.username is None
+    except ValueError:
+        return False
+
+
+def tag_list(value):
+    """Several short words, each once. A comma separates them wherever they are written as text."""
+    return (
+        isinstance(value, list)
+        and 1 <= len(value) <= 20
+        and all(
+            isinstance(tag, str)
+            and 1 <= len(tag) <= 60
+            and tag == " ".join(tag.split())
+            and "," not in tag
+            and tag.isprintable()
+            for tag in value
+        )
+        and len({tag.casefold() for tag in value}) == len(value)
+    )
+
+
+def outside_limits(field, value):
+    low, high = field.get("min"), field.get("max")
+    return low is not None and value < low or high is not None and value > high
+
+
 def validate_value(field, value):
     kind = field["kind"]
     if value is None:
@@ -163,6 +198,16 @@ def validate_value(field, value):
         valid = type(value) is bool
     elif kind == "number":
         valid = type(value) in (int, float) and abs(value) <= 1e15 and math.isfinite(value)
+        if valid and outside_limits(field, value):
+            low, high = field.get("min"), field.get("max")
+            limits = f"from {low} to {high}" if None not in (low, high) else f"at least {low}"
+            limits = f"at most {high}" if low is None else limits
+            context = {"context": "min" if high is None else "max"} if None in (low, high) else {}
+            fail(
+                "out_of_range",
+                f"{field['label']} must be {limits}",
+                params={"field": field["label"], "min": low, "max": high, **context},
+            )
     elif kind == "money":
         try:
             n = Decimal(value) if isinstance(value, str) else Decimal("NaN")
@@ -179,12 +224,24 @@ def validate_value(field, value):
                 valid = datetime.fromisoformat(value).tzinfo is not None
         except (ValueError, TypeError):
             valid = False
+    elif kind == "tags":
+        valid = tag_list(value)
+    elif kind == "link":
+        valid = web_address(value)
+    elif kind == "member":
+        valid = isinstance(value, str) and re.fullmatch(r"member_\d{1,18}", value)
+    elif kind == "record":
+        valid = isinstance(value, str) and re.fullmatch(r"[a-z][a-z0-9_]{0,63}", value)
     if not valid:
         hint = {
             "number": "Use a JSON number such as 5, never a quoted string.",
             "boolean": "Use JSON true or false, never quoted strings.",
             "money": 'Use a decimal string such as "5.00".',
             "date": 'Use an ISO date string such as "2026-09-05".',
+            "tags": 'Use a list of up to 20 different short words without commas, such as ["one", "two"].',
+            "link": 'Use a complete web address that starts with "https://".',
+            "member": "Use the key of a member of this household.",
+            "record": "Use the key of an entry in the linked collection.",
         }.get(kind, "")
         if not field["required"]:
             hint += (
@@ -197,7 +254,10 @@ def validate_value(field, value):
         )
 
 
-def validate_data(actor, typ, data, owner_id, changed_keys):
+def validate_data(actor, typ, data, owner_id, changed_keys, before=None):
+    """`before` is what was saved. A link that stays as it was may point to something since removed."""
+    from .references import check_references
+
     fields = {f["key"]: f for f in typ.body["fields"]}
     if data.keys() - fields.keys():
         fail("invalid_record", "Unknown record field")
@@ -206,6 +266,8 @@ def validate_data(actor, typ, data, owner_id, changed_keys):
             fail("forbidden", "Cannot write a restricted field", 403)
     for key, field in fields.items():
         validate_value(field, data.get(key))
+    before = before or {}
+    check_references(actor, typ, data, {key for key in changed_keys if data.get(key) != before.get(key)})
 
 
 def validate_query(actor, query):
@@ -343,6 +405,7 @@ def check_read_version(home, version):
 def execute_op(actor, op, changes):
     from .configuration import (
         apply_config_op,
+        check_fields,
         check_free,
         check_page,
         check_type_change,
@@ -368,6 +431,8 @@ def execute_op(actor, op, changes):
                 )
             require_write(actor, old)
             definition = keep_unseen_fields(actor, old, op.definition).model_dump()
+        check_fields(actor, op.key, definition)
+        if old:
             check_type_change(actor, op.key, old.body, definition)
         write_resource(actor, "type", op.key, definition, changes)
     elif name == "records.create":
@@ -389,7 +454,12 @@ def execute_op(actor, op, changes):
             body["visibility"] = op.visibility
             require_write(actor, Resource(kind="record", body=body, owner=actor))
         validate_data(
-            actor, get_resource(actor, "type", body["type_key"]), body["data"], obj.owner_id, op.data.keys()
+            actor,
+            get_resource(actor, "type", body["type_key"]),
+            body["data"],
+            obj.owner_id,
+            op.data.keys(),
+            obj.body["data"],
         )
         write_resource(actor, "record", op.key, body, changes)
     elif name in ("records.archive", "records.restore"):
@@ -554,6 +624,8 @@ def undo(actor, change_id, request: UndoRequest):
                 previous_data,
                 obj.owner_id,
                 changed_keys,
+                # What it pointed to was checked when it was saved, and may be gone by now.
+                previous_data,
             )
         replaced = snapshot(obj)
         if item["before"] is None:
@@ -596,6 +668,7 @@ def describe(actor, cloud=False, layouts=False):
     shared pages, saved queries and reminders for an assistant the person connected themselves."""
     from .pages import shown_components, uses_sealed
     from .queries import query_fields
+    from .references import member_key, members
 
     home, actor = transaction_actor(actor)
     output = []
@@ -655,7 +728,9 @@ def describe(actor, cloud=False, layouts=False):
         },
         "member": {
             **({"id": actor.id, "name": actor.user.first_name or actor.user.username} if named else {}),
+            "key": member_key(actor),
             "role": actor.role,
         },
+        "members": members(actor, named),
         "resources": output,
     }

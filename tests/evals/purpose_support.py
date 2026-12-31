@@ -36,6 +36,8 @@ def assert_shape(case, resources):
     types = [r for r in resources if r["kind"] == "type" and r["key"] != "film"]
     assert len(types) == 1, f"Expected one new collection, got {len(types)}"
     kinds = Counter(field["kind"] for field in types[0]["body"]["fields"])
+    # What the cases call text may have a kind of its own by now.
+    kinds["text"] += kinds["member"] + kinds["tags"] + kinds["link"]
     missing = Counter(case["kinds"]) - kinds
     assert not missing, f"Missing field kinds: {dict(missing)}; got {dict(kinds)}"
     components = [c for r in resources if r["kind"] == "page" for c in r["body"]["components"]]

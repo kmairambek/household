@@ -55,7 +55,7 @@ def member(owner, role="member"):
 def test_garage_atomic_undo_and_redo(owner):
     result = execute(owner, sample_space(0, "example-key"), "example")
     assert result["version"] == 1
-    assert Resource.objects.filter(archived=False).count() == 10
+    assert Resource.objects.filter(archived=False).count() == 8
     assert query_rows(owner, Query(type_key="vehicle"))["total"] == 1
     reverted = undo(owner, result["id"], UndoRequest(expected_version=1, idempotency_key="undo-example"))
     assert Resource.objects.filter(archived=False).count() == 0

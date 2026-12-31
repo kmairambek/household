@@ -1,6 +1,6 @@
 import { APIError } from "./api";
 import i18n, { t } from "./i18n";
-import type { FieldDef, State } from "./types";
+import type { FieldDef, RecordItem, State } from "./types";
 export const errorText = (error: unknown) =>
   error instanceof APIError
     ? t(`errors.${error.code}`, {
@@ -50,9 +50,26 @@ export function formatValue(
         }).format(number)
       : String(value);
   }
+  if (Array.isArray(value)) return value.join(", ") || "—";
+  if (field?.kind === "link")
+    return String(value)
+      .replace(/^https:\/\/(www\.)?/, "")
+      .replace(/\/$/, "");
   if (typeof value === "number")
     return new Intl.NumberFormat(i18n.language).format(value);
   return String(value);
+}
+/** Someone who deleted their account has no name left, and their entries stay. */
+export const personName = (state: State, key: unknown) =>
+  state.members?.find((person) => person.key === key)?.name ||
+  t("field.former_member");
+/** One value of an entry in words, including people and other entries it points to. */
+export function entryText(field: FieldDef, record: RecordItem, state: State) {
+  const value = record.body.data[field.key];
+  if (record.unseen?.includes(field.key)) return t("field.unseen");
+  if (field.kind === "record") return record.titles?.[field.key] ?? "—";
+  if (field.kind === "member") return value ? personName(state, value) : "—";
+  return formatValue(field, value, state.household);
 }
 export const format = (value: unknown) => formatValue(undefined, value);
 export function relativeDay(value: string, household: State["household"]) {

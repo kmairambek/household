@@ -17,7 +17,7 @@ from pydantic import Field, model_validator
 from household_sdk.contracts import ICONS, Contract, Key, Label, TypeDef
 
 from .kernel import fail
-from .page_drafts import PageDraft, free_key  # noqa: F401
+from .page_drafts import DraftField, PageDraft, free_key, link_fields, with_own_title  # noqa: F401
 from .telegram_messages import message as text_for
 
 
@@ -28,6 +28,12 @@ class DraftView(Contract):
     span: Literal["full", "half"] = "full"
 
 
+class DraftType(TypeDef):
+    fields: list[DraftField] = Field(min_length=1, max_length=32)
+
+    _title = model_validator(mode="before")(with_own_title)
+
+
 class AppDraft(Contract):
     summary: str = Field(min_length=1, max_length=240)
     reply: str = Field(
@@ -36,7 +42,7 @@ class AppDraft(Contract):
         description="Complete direct answer to the user, separate from the short audit title",
     )
     key: Key
-    definition: TypeDef
+    definition: DraftType
     title: Label
     description: str = Field(default="", max_length=240)
     icon: str | None = Field(default=None, max_length=40)
@@ -58,6 +64,9 @@ class AppDraft(Contract):
                 reply = text_for("already_have", locale=locale, name=existing["plural"])
                 return {"summary": self.summary, "reply": reply, "limitation": reply, "operations": []}
         key = free_key(self.key, occupied)
+        definition = self.definition.model_dump()
+        known = {**{name: name for name in types or {}}, self.key: key}
+        definition["fields"] = [f.model_dump() for f in link_fields(self.definition.fields, known)]
         views = list(self.views)
         if not any(view.kind != "form" for view in views):
             views.insert(0, DraftView(kind="table", title=self.definition.plural))
@@ -69,7 +78,7 @@ class AppDraft(Contract):
             "reply": self.reply,
             "limitation": self.limitation,
             "operations": [
-                {"op": "schema.put_type", "key": key, "definition": self.definition.model_dump()},
+                {"op": "schema.put_type", "key": key, "definition": definition},
                 {
                     "op": "ui.put_page",
                     "key": key,
@@ -225,24 +234,42 @@ def page_draft_request(message, context, intent, locale="en"):
     return intent == "build" and (page_signal(message, locale) or bool(context.get("current_page_key")))
 
 
-def value_schema(field):
+def value_schema(field, people=()):
     kind = field["kind"]
+    low, high = (field.get(end) for end in ("min", "max"))
     base = {
         "text": {"type": "string", "maxLength": 4000},
-        "number": {"type": "number", "minimum": -1e15, "maximum": 1e15},
+        "number": {
+            "type": "number",
+            "minimum": -1e15 if low is None else low,
+            "maximum": 1e15 if high is None else high,
+        },
         "money": {"type": "string", "pattern": r"^-?\d+(\.\d{1,2})?$"},
         "date": {"type": "string", "pattern": r"^\d{4}-\d{2}-\d{2}$"},
         "datetime": {"type": "string", "format": "date-time"},
         "boolean": {"type": "boolean"},
         "choice": {"type": "string", "enum": field["options"]},
+        "tags": {
+            "type": "array",
+            "items": {"type": "string", "pattern": r"^[^,\s][^,]*$", "maxLength": 60},
+            "minItems": 1,
+            "maxItems": 20,
+        },
+        "link": {"type": "string", "pattern": r"^https://\S+$", "maxLength": 2000},
+        "member": {"type": "string", "enum": list(people) or ["member_0"]},
+        "record": {
+            "type": "string",
+            "maxLength": 200,
+            "description": f"The title of an entry in {field.get('type_key')}",
+        },
     }[kind]
     return base if field.get("required") else {"anyOf": [base, {"type": "null"}]}
 
 
-def record_data_schema(definition, create=False):
+def record_data_schema(definition, create=False, people=()):
     return {
         "type": "object",
-        "properties": {f["key"]: value_schema(f) for f in definition["fields"]},
+        "properties": {f["key"]: value_schema(f, people) for f in definition["fields"]},
         "additionalProperties": False,
         **(
             {"required": [f["key"] for f in definition["fields"] if f.get("required")]}
@@ -293,12 +320,16 @@ def prune_definitions(schema):
 
 def simplify_draft(schema):
     """A new field needs no permissions or removal flags; fewer choices help small models."""
-    for name, extra in (("FieldDef", ("read", "sealed", "hidden")), ("Policy", ("sealed",))):
+    for name, extra in (("DraftField", ("read", "sealed", "hidden")), ("Policy", ("sealed",))):
         for prop in extra:
             schema.get("$defs", {}).get(name, {}).get("properties", {}).pop(prop, None)
     if "icon" in schema["properties"]:
         schema["properties"]["icon"] = {"anyOf": [{"type": "null"}, {"type": "string", "enum": list(ICONS)}]}
     return schema
+
+
+# Files are added on their own screen, people arrange their own pages, and a linked field replaced relations.
+NOT_FOR_MODELS = ("AttachFile", "ArchiveFile", "ArrangePage", "PutRelation", "LinkRecord", "UnlinkRecord")
 
 
 def generation_schema(base, context, intent, results, request_key, cloud=False):
@@ -311,6 +342,7 @@ def generation_schema(base, context, intent, results, request_key, cloud=False):
     ops = schema["properties"]["operations"]
     queries = schema["properties"]["queries"]
     types = {r["key"]: r["body"] for r in context["resources"] if r["kind"] == "type"}
+    people = [person["name"] for person in context.get("members", [])]
     definitions = schema["$defs"]
     if "Component" in definitions:
         kinds = definitions["Component"]["properties"]["kind"].get("enum", [])
@@ -318,11 +350,10 @@ def generation_schema(base, context, intent, results, request_key, cloud=False):
             kind for kind in kinds if kind != "daily_totals"
         ]
     if "oneOf" in ops.get("items", {}):
-        # Upload capabilities are exposed only through explicit file endpoints and SDK calls.
         ops["items"]["oneOf"] = [
             choice
             for choice in ops["items"]["oneOf"]
-            if choice.get("$ref", "").split("/")[-1] not in ("AttachFile", "ArchiveFile", "ArrangePage")
+            if choice.get("$ref", "").split("/")[-1] not in NOT_FOR_MODELS
         ]
         ops["items"].pop("discriminator", None)
     if intent == "archive" and not cloud:
@@ -348,8 +379,13 @@ def generation_schema(base, context, intent, results, request_key, cloud=False):
                     "additionalProperties": False,
                     "properties": {
                         "field": {"type": "string", "const": title["key"]},
-                        "op": {"type": "string", "const": "contains" if title["kind"] == "text" else "eq"},
-                        "value": value_schema(title),
+                        "op": {
+                            "type": "string",
+                            "const": "contains" if title["kind"] in ("text", "link") else "eq",
+                        },
+                        "value": {"type": "string", "maxLength": 200}
+                        if title["kind"] == "link"
+                        else value_schema(title),
                     },
                 },
             }
@@ -372,7 +408,7 @@ def generation_schema(base, context, intent, results, request_key, cloud=False):
         for key, definition in types.items():
             variant = copy.deepcopy(definitions["CreateRecord"])
             variant["properties"]["type_key"] = {"const": key, "type": "string"}
-            variant["properties"]["data"] = record_data_schema(definition, create=True)
+            variant["properties"]["data"] = record_data_schema(definition, create=True, people=people)
             variant["properties"]["key"] = {
                 "type": "string",
                 "enum": [f"{key_prefix}_{i}" for i in range(1, 41)],
@@ -387,7 +423,7 @@ def generation_schema(base, context, intent, results, request_key, cloud=False):
             if keys:
                 variant = copy.deepcopy(definitions["UpdateRecord"])
                 variant["properties"]["key"] = {"type": "string", "enum": keys}
-                variant["properties"]["data"] = record_data_schema(definition)
+                variant["properties"]["data"] = record_data_schema(definition, people=people)
                 variants.append(variant)
         ops["items"] = {"anyOf": variants} if variants else {}
         if not variants:

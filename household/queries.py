@@ -86,8 +86,37 @@ def query_fields(query):
     }
 
 
+# Which comparisons make sense for a kind of field. Every other kind accepts all but `contains`.
+OPERATORS = {
+    "text": ("eq", "ne", "lt", "lte", "gt", "gte", "contains", "in", "is_empty"),
+    "link": ("eq", "ne", "contains", "in", "is_empty"),
+    "tags": ("eq", "ne", "contains", "in", "is_empty"),
+    "record": ("eq", "ne", "contains", "in", "is_empty"),
+    "member": ("eq", "ne", "in", "is_empty"),
+    "boolean": ("eq", "ne", "in", "is_empty"),
+}
+ORDERED = ("eq", "ne", "lt", "lte", "gt", "gte", "in", "is_empty")
+GROUPED = ("choice", "text", "boolean", "date", "datetime", "tags", "member", "record")
+
+
+def check_operand(field, pred):
+    """The value fits the field. For tags it is one tag; `contains` takes part of the text or title."""
+    from .kernel import fail, validate_value
+
+    kind = field["kind"]
+    if pred.op not in OPERATORS.get(kind, ORDERED):
+        fail("invalid_query", f"{pred.op} cannot be used with a {kind} field")
+    for value in pred.value if pred.op == "in" else [pred.value]:
+        if pred.op == "contains" or kind == "tags" and value is not None:
+            if not isinstance(value, str) or not value.strip():
+                fail("invalid_query", f"{pred.op} needs a text value")
+        else:
+            # An earlier filter still works after the limits of a number change.
+            validate_value({**field, "required": False, "min": None, "max": None}, value)
+
+
 def validate_query(actor, query):
-    from .kernel import fail, field_visible, get_resource, require_read, validate_value
+    from .kernel import fail, field_visible, get_resource, require_read
 
     typ = get_resource(actor, "type", query.type_key)
     require_read(actor, typ)
@@ -108,23 +137,69 @@ def validate_query(actor, query):
         fail("invalid_query", "Periods require a date or datetime field")
     if query.group_by:
         kind = fields[query.group_by.field]["kind"]
-        if kind not in ("choice", "text", "boolean", "date", "datetime"):
+        if kind not in GROUPED:
             fail("invalid_query", "Group by a categorical or date field")
         if (kind in ("date", "datetime")) != bool(query.group_by.bucket):
             fail("invalid_query", "Date grouping requires a bucket; categorical grouping cannot use one")
     for pred in query.where:
-        if pred.op == "is_empty":
-            continue
-        values = pred.value if pred.op == "in" else [pred.value]
-        for value in values:
-            validate_value({**fields[pred.field], "required": False}, value)
-        if pred.op == "contains" and fields[pred.field]["kind"] != "text":
-            fail("invalid_query", "contains requires text")
+        if pred.op != "is_empty":
+            check_operand(fields[pred.field], pred)
     return typ
 
 
+def visible_entries(actor, type_key):
+    from .kernel import adult, fail, resources
+
+    visibility = Q(body__visibility="household") | Q(owner=actor, body__visibility="private")
+    if adult(actor):
+        visibility |= Q(body__visibility="adults")
+    found = list(
+        resources(actor)
+        .filter(kind="record", archived=False, body__type_key=type_key)
+        .filter(visibility)
+        .order_by("id")[:2001]
+    )
+    if len(found) > 2000:
+        fail("query_budget", "This type exceeds the v1 query budget of 2,000 visible records", 422)
+    return found
+
+
+def entries_with_text(actor, typ, text, limit):
+    """Entries where any shown value this person may read contains the text, matching titles first."""
+    from .kernel import field_visible, serialize
+    from .references import add_titles, choices
+
+    wanted, title = text.casefold(), typ.body["title_field"]
+    fields = [
+        field
+        for field in sorted(typ.body["fields"], key=lambda f: f["key"] != title)
+        if field["kind"] in ("text", "choice", "tags", "link", "member", "record") and not field.get("hidden")
+    ]
+    names = {f["key"]: choices(actor, f) for f in fields if f["kind"] in ("member", "record")}
+
+    def written(field, value):
+        if field["key"] in names:
+            return names[field["key"]].get(value, "")
+        return "\n".join(value) if isinstance(value, list) else value
+
+    found = []
+    for row in visible_entries(actor, typ.key):
+        for field in fields:
+            value = row.body["data"].get(field["key"])
+            if value is None or not field_visible(actor, field, row.owner_id):
+                continue
+            if wanted in written(field, value).casefold():
+                found.append((field["key"], row))
+                break
+    found.sort(key=lambda item: item[0] != title)
+    shown = [serialize(actor, row, record_type=typ) for _, row in found[:limit]]
+    matched = [key for key, _ in found[:limit]]
+    return list(zip(matched, add_titles(actor, typ, shown), strict=True)), len(found) > limit
+
+
 def query_rows(actor, query, cloud=False):
-    from .kernel import adult, fail, field_visible, readable, resources, serialize
+    from .kernel import fail, field_visible, readable, serialize
+    from .references import UNSEEN, add_titles, choices
 
     typ = validate_query(actor, query)
     if not readable(actor, typ, cloud):
@@ -132,18 +207,19 @@ def query_rows(actor, query, cloud=False):
     fields = {field["key"]: field for field in typ.body["fields"]}
     if any(not field_visible(actor, fields[key], typ.owner_id, cloud) for key in query_fields(query)):
         fail("forbidden", "Query references a sealed field", 403)
-    visibility = Q(body__visibility="household") | Q(owner=actor, body__visibility="private")
-    if adult(actor):
-        visibility |= Q(body__visibility="adults")
-    candidates = list(
-        resources(actor)
-        .filter(kind="record", archived=False, body__type_key=query.type_key)
-        .filter(visibility)
-        .order_by("id")[:2001]
-    )
-    if len(candidates) > 2000:
-        fail("query_budget", "This type exceeds the v1 query budget of 2,000 visible records", 422)
+    candidates = visible_entries(actor, query.type_key)
     zone = ZoneInfo(actor.household.timezone)
+    # What this person calls the people and entries this query compares, sorts or groups by.
+    names = {
+        key: choices(actor, fields[key], cloud)
+        for key in query_fields(query)
+        if fields[key]["kind"] in ("record", "member")
+    }
+
+    def value_of(row, key):
+        value = row.body["data"].get(key)
+        unseen = fields[key]["kind"] == "record" and value is not None and value not in names[key]
+        return UNSEEN if unseen else value
 
     def day_value(row, key):
         value = row.body["data"].get(key)
@@ -162,12 +238,25 @@ def query_rows(actor, query, cloud=False):
             return datetime.fromisoformat(value)
         return Decimal(str(value)) if fields[key]["kind"] in ("money", "number") else value
 
+    def sortable(key, value):
+        kind = fields[key]["kind"]
+        if kind in ("record", "member"):
+            return names[key].get(value, "").casefold(), value
+        return [tag.casefold() for tag in value] if kind == "tags" else normalized(key, value)
+
     def matches(row):
         for pred in query.where:
-            raw = row.body["data"].get(pred.field)
+            kind = fields[pred.field]["kind"]
+            raw = value_of(row, pred.field)
             a = normalized(pred.field, raw)
             if pred.op == "is_empty":
                 ok = (raw in (None, "")) == (pred.value is not False)
+            elif kind == "tags":
+                wanted = pred.value if pred.op == "in" else [pred.value]
+                found = {tag.casefold() for tag in raw or [None] if tag} or {None}
+                ok = any((w.strip().casefold() if w else None) in found for w in wanted) != (pred.op == "ne")
+            elif kind == "record" and pred.op == "contains":
+                ok = pred.value.casefold() in names[pred.field].get(raw, "").casefold()
             elif pred.op == "in":
                 ok = a in [normalized(pred.field, value) for value in pred.value]
             else:
@@ -207,7 +296,7 @@ def query_rows(actor, query, cloud=False):
         key = query.order_by
         # Missing values always go last, in either direction.
         present = [row for row in matched if row.body["data"].get(key) is not None]
-        present.sort(key=lambda row: normalized(key, row.body["data"].get(key)), reverse=query.descending)
+        present.sort(key=lambda row: sortable(key, value_of(row, key)), reverse=query.descending)
         matched = present + [row for row in matched if row.body["data"].get(key) is None]
 
     def aggregate(rows):
@@ -229,7 +318,12 @@ def query_rows(actor, query, cloud=False):
         return str((min if query.aggregate == "min" else max)(values))
 
     result = {
-        "rows": [serialize(actor, row, cloud, record_type=typ) for row in matched[: query.limit]],
+        "rows": add_titles(
+            actor,
+            typ,
+            [serialize(actor, row, cloud, record_type=typ) for row in matched[: query.limit]],
+            cloud,
+        ),
         "total": len(matched),
         "truncated": len(matched) > query.limit,
         "value": aggregate(matched),
@@ -246,16 +340,24 @@ def query_rows(actor, query, cloud=False):
     if query.group_by:
         group = query.group_by
         buckets, labels = {}, {}
+        kind = fields[group.field]["kind"]
         for row in matched:
-            raw = row.body["data"].get(group.field)
+            raw = value_of(row, group.field)
             if group.bucket:
                 day = day_value(row, group.field)
                 key = bucket_start(day, group.bucket).isoformat() if day else "null"
-                label = key if day else ""
+                found = {key: key if day else ""}
+            elif raw is None or raw == UNSEEN:
+                found = {raw or "null": ""}
+            elif kind == "tags":
+                # An entry counts once under each of its tags.
+                found = {json.dumps(tag.casefold(), ensure_ascii=False): tag for tag in raw}
             else:
-                key, label = json.dumps(raw, ensure_ascii=False), str(raw) if raw is not None else ""
-            buckets.setdefault(key, []).append(row)
-            labels[key] = label
+                named = names[group.field].get(raw, "") if kind in ("member", "record") else str(raw)
+                found = {json.dumps(raw, ensure_ascii=False): named}
+            for key, label in found.items():
+                buckets.setdefault(key, []).append(row)
+                labels.setdefault(key, label)
         if group.bucket:
             actual = [date.fromisoformat(key) for key in buckets if key != "null"]
             lower = start or (min(actual) if actual else None)
@@ -286,7 +388,7 @@ def query_rows(actor, query, cloud=False):
             for key in ordered
         ]
         if not group.bucket and len(groups) > group.top:
-            folded = [row for key in ordered[group.top :] for row in buckets[key]]
+            folded = list({row.pk: row for key in ordered[group.top :] for row in buckets[key]}.values())
             groups = groups[: group.top]
             if group.others:
                 groups.append(

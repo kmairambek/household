@@ -66,7 +66,7 @@ def test_new_collection_ends_with_a_table_and_a_form_and_says_who_sees_it(owner)
         # The web app sends the open page. It must not turn this into a homepage redesign.
         result = run_turn(owner, "Track our plants", "start-plants-key", current_page_key="home")
     schema = model.call_args.args[1]["schema"]
-    assert "hidden" not in schema["$defs"]["FieldDef"]["properties"]
+    assert "hidden" not in schema["$defs"]["DraftField"]["properties"]
     assert result["change"]["operation_count"] == 2
     assert result["message"].endswith(message("visible_household", locale="en"))
     page = Resource.objects.get(kind="page").body

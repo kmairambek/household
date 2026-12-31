@@ -375,3 +375,36 @@ def test_leaving_takes_the_sign_in_and_the_receipts_along(home):
     assert CloudRequest.objects.count() == 1
     forget_member(home.household_id)
     assert not ProviderAccount.objects.exists() and not CloudRequest.objects.exists()
+
+
+def test_an_outside_model_gets_only_the_names_a_message_used(home):
+    other = second(home)
+    other.user.first_name = "Robin"
+    other.user.save()
+    fields = [
+        {"key": "title", "label": "Title", "kind": "text", "required": True},
+        {"key": "who", "label": "Who", "kind": "member"},
+    ]
+    walk = {"label": "Trip", "plural": "Trips", "title_field": "title", "fields": fields}
+    apply(home, {"op": "schema.put_type", "key": "trip", "definition": walk})
+    set_privacy(home, PrivacyInput(mode="cloud", preview=False))
+    home.refresh_from_db()
+    robin, seen = f"member_{other.pk}", []
+
+    def saying(who):
+        operation = {
+            "op": "records.create",
+            "key": f"agent_trip_{len(seen)}",
+            "type_key": "trip",
+            "data": {"title": "Sea", "who": who},
+        }
+        return {"summary": "Trip", "reply": f"Added for {robin}.", "operations": [operation]}
+
+    with provider([saying(robin)], seen):
+        done = run_turn(home, "Add a trip to the sea for Robin", "turn-names-1")
+    assert done["message"] == "Added for Robin."
+    sent = json.loads(json.loads(seen[0][1])["messages"][1]["content"])["application_context"]["members"]
+    assert sent == [{"name": f"member_{home.pk}", "you": True}, {"name": robin, "called": "Robin"}]
+    with provider([saying(robin)], seen):
+        run_turn(home, "Add one more trip to the sea", "turn-names-2")
+    assert "Robin" not in seen[1][1] and "Zerelda" not in seen[0][1] + seen[1][1]

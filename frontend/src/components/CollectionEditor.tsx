@@ -16,7 +16,13 @@ const kinds: FieldDef["kind"][] = [
   "datetime",
   "boolean",
   "choice",
+  "tags",
+  "link",
+  "member",
+  "record",
 ];
+/** These say nothing on their own, so they cannot name an entry. */
+const nameless: FieldDef["kind"][] = ["tags", "member", "record"];
 type Row = Omit<FieldDef, "options"> & { options: string };
 
 export function CollectionEditor({
@@ -49,6 +55,9 @@ export function CollectionEditor({
   const [icon, setIcon] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const collections = state.resources.filter(
+    (r) => r.kind === "type",
+  ) as Resource<TypeDef>[];
   const saved = new Set(type?.body.fields.map((f) => f.key));
   const wasRequired = new Set(
     type?.body.fields.filter((f) => f.required).map((f) => f.key),
@@ -100,6 +109,9 @@ export function CollectionEditor({
                       .map((option) => option.trim())
                       .filter(Boolean)
                   : [],
+              type_key: row.kind === "record" ? row.type_key : null,
+              min: row.kind === "number" ? (row.min ?? null) : null,
+              max: row.kind === "number" ? (row.max ?? null) : null,
             })),
           },
         },
@@ -242,7 +254,11 @@ export function CollectionEditor({
                   }
                 >
                   {kinds.map((kind) => (
-                    <option key={kind} value={kind}>
+                    <option
+                      key={kind}
+                      value={kind}
+                      disabled={title === row.key && nameless.includes(kind)}
+                    >
                       {t(`kind.${kind}`)}
                     </option>
                   ))}
@@ -260,6 +276,50 @@ export function CollectionEditor({
                     }
                   />
                 </label>
+              )}
+              {row.kind === "record" && (
+                <label className="field field-options">
+                  {t("collection.points_to")}
+                  <select
+                    required
+                    value={row.type_key ?? ""}
+                    disabled={saved.has(row.key)}
+                    onChange={(e) =>
+                      change(row.key, { type_key: e.target.value })
+                    }
+                  >
+                    <option value="">{t("data.choose")}</option>
+                    {collections.map((other) => (
+                      <option key={other.key} value={other.key}>
+                        {other.body.plural}
+                      </option>
+                    ))}
+                  </select>
+                  <small>{t("collection.points_to_help")}</small>
+                </label>
+              )}
+              {row.kind === "number" && (
+                <div className="field-options field-limits">
+                  {(["min", "max"] as const).map((end) => (
+                    <label className="field" key={end}>
+                      {t(`collection.${end}`)}
+                      <input
+                        type="number"
+                        step="any"
+                        value={row[end] ?? ""}
+                        placeholder={t("collection.no_limit")}
+                        onChange={(e) =>
+                          change(row.key, {
+                            [end]:
+                              e.target.value === ""
+                                ? null
+                                : Number(e.target.value),
+                          })
+                        }
+                      />
+                    </label>
+                  ))}
+                </div>
               )}
               <div className="field-row-actions">
                 <label className="check-label">
@@ -280,7 +340,7 @@ export function CollectionEditor({
                     type="radio"
                     name="title-field"
                     checked={title === row.key}
-                    disabled={row.hidden}
+                    disabled={row.hidden || nameless.includes(row.kind)}
                     onChange={() => setTitle(row.key)}
                   />
                   {t("collection.names_entry")}

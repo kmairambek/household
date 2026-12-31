@@ -209,11 +209,7 @@
             ]
           }
         }
-      ],
-      "gap": {
-        "run": 4,
-        "blocked_by": "fields.4.kind"
-      }
+      ]
     },
     {
       "id": "rating",
@@ -258,11 +254,7 @@
             ]
           }
         }
-      ],
-      "gap": {
-        "run": 4,
-        "blocked_by": "fields.4.min"
-      }
+      ]
     },
     {
       "id": "trailer",
@@ -305,11 +297,7 @@
             ]
           }
         }
-      ],
-      "gap": {
-        "run": 4,
-        "blocked_by": "fields.4.kind"
-      }
+      ]
     },
     {
       "id": "poster_wall",

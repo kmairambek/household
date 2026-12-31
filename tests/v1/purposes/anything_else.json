@@ -263,11 +263,7 @@
             ]
           }
         }
-      ],
-      "gap": {
-        "run": 4,
-        "blocked_by": "fields.3.kind"
-      }
+      ]
     },
     {
       "id": "every_three_days",

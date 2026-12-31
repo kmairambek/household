@@ -382,6 +382,13 @@
                   "type": "boolean"
                 },
                 {
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 20,
+                  "type": "array"
+                },
+                {
                   "type": "null"
                 }
               ]
@@ -425,7 +432,7 @@
           "type": "string"
         },
         "kind": {
-          "description": "number: counts, weights, temperatures, durations, scores. money: only prices and payments. choice: a fixed list in options",
+          "description": "number: counts, weights, temperatures, durations, scores. money: only prices and payments. choice: one of a fixed list in options. tags: several short words. link: a web address. member: someone with their own account in this household; use text for a child, pet or anybody else. record: an entry of the collection in type_key",
           "enum": [
             "text",
             "number",
@@ -433,7 +440,11 @@
             "date",
             "datetime",
             "boolean",
-            "choice"
+            "choice",
+            "tags",
+            "link",
+            "member",
+            "record"
           ],
           "title": "Kind",
           "type": "string"
@@ -452,6 +463,64 @@
           "maxItems": 30,
           "title": "Options",
           "type": "array"
+        },
+        "type_key": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z][a-z0-9_]{0,63}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Only for kind record: the collection to choose from",
+          "title": "Type Key"
+        },
+        "min": {
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "ge": -1000000000000000.0,
+              "le": 1000000000000000.0
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Only for kind number: lowest value",
+          "title": "Min"
+        },
+        "max": {
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "ge": -1000000000000000.0,
+              "le": 1000000000000000.0
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Only for kind number: highest value",
+          "title": "Max"
         },
         "read": {
           "default": "household",
@@ -811,6 +880,7 @@
     },
     "PutRelation": {
       "additionalProperties": false,
+      "description": "Kept for households that already use it. New collections use a field of kind record.",
       "properties": {
         "op": {
           "const": "schema.put_relation",
@@ -1155,6 +1225,13 @@
                 },
                 {
                   "type": "boolean"
+                },
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 20,
+                  "type": "array"
                 },
                 {
                   "type": "null"

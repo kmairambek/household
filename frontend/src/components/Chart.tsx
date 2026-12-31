@@ -29,7 +29,9 @@ export function Chart({
   const label = (g: (typeof groups)[number]) =>
     g.key === "__other__"
       ? t("chart.other")
-      : g.label || t("chart.empty_group");
+      : g.key === "__unseen__"
+        ? t("field.unseen")
+        : g.label || t("chart.empty_group");
   const numbers = groups.map((g) => Number(g.value ?? 0));
   const low = Math.min(0, ...numbers),
     high = Math.max(0, ...numbers);

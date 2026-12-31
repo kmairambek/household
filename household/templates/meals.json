@@ -9,8 +9,8 @@
     "ru": "Питание и рецепты"
   },
   "description": {
-    "en": "Recipes, a meal plan and reminders on the planned day. Link meals to recipes from record details.",
-    "ru": "Рецепты, план питания и напоминания в выбранный день. Свяжите блюдо с рецептом в карточке записи."
+    "en": "Recipes, a meal plan and reminders on the planned day. Each planned meal can point to its recipe.",
+    "ru": "Рецепты, план питания и напоминания в выбранный день. Для каждого блюда можно выбрать рецепт."
   },
   "operations": [
     {
@@ -68,19 +68,18 @@
             "kind": "date"
           },
           {
+            "key": "recipe",
+            "label": "$t:text.2",
+            "kind": "record",
+            "type_key": "recipe"
+          },
+          {
             "key": "notes",
             "label": "$t:text.6",
             "kind": "text"
           }
         ]
       }
-    },
-    {
-      "op": "schema.put_relation",
-      "key": "recipe_meal",
-      "label": "$t:text.10",
-      "from_type": "recipe",
-      "to_type": "meal"
     },
     {
       "op": "ui.put_page",
@@ -155,15 +154,9 @@
       "data": {
         "title": "$t:text.20",
         "day": "$date:today+1",
-        "notes": ""
+        "notes": "",
+        "recipe": "sample_recipe"
       }
-    },
-    {
-      "op": "records.link",
-      "key": "sample_recipe_meal",
-      "relation_key": "recipe_meal",
-      "from_key": "sample_recipe",
-      "to_key": "sample_meal"
     }
   ],
   "strings": {
@@ -178,13 +171,12 @@
       "text.7": "Meal",
       "text.8": "Meals",
       "text.9": "Title",
-      "text.10": "Recipe for meal",
       "text.11": "Recipes",
       "text.12": "Meal plan",
       "text.13": "Add a recipe",
       "text.14": "Plan a meal",
       "text.15": "Meals and recipes",
-      "text.16": "Recipes, a meal plan and reminders on the planned day. Link meals to recipes from record details.",
+      "text.16": "Recipes, a meal plan and reminders on the planned day. Each planned meal can point to its recipe.",
       "text.17": "Planned meal",
       "text.18": "Vegetable pasta",
       "text.19": "Pasta, tomatoes, courgette",
@@ -201,13 +193,12 @@
       "text.7": "Блюдо",
       "text.8": "Блюда",
       "text.9": "Название",
-      "text.10": "Рецепт блюда",
       "text.11": "Рецепты",
       "text.12": "План питания",
       "text.13": "Добавить рецепт",
       "text.14": "Запланировать блюдо",
       "text.15": "Питание и рецепты",
-      "text.16": "Рецепты, план питания и напоминания в выбранный день. Свяжите блюдо с рецептом в карточке записи.",
+      "text.16": "Рецепты, план питания и напоминания в выбранный день. Для каждого блюда можно выбрать рецепт.",
       "text.17": "Запланированное блюдо",
       "text.18": "Паста с овощами",
       "text.19": "Макароны, помидоры, кабачок",

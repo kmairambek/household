@@ -81,6 +81,40 @@ it("removes a collection with what depends on it and keeps other blocks", () => 
     { op: "config.archive", kind: "type", key: "books" },
   ]);
 });
+it("stops asking for entries of a removed collection and keeps what points to them", () => {
+  const pointing = { ...type.body.fields[1], key: "book", type_key: "books" };
+  const loan = {
+    ...type,
+    key: "loan",
+    body: {
+      ...type.body,
+      plural: "Loans",
+      fields: [
+        type.body.fields[0],
+        { ...pointing, kind: "record" as const, required: true },
+      ],
+    },
+  };
+  const plan = removalPlan(
+    { ...state, resources: [type, loan] },
+    "type",
+    "books",
+  );
+  expect(plan.names).toEqual(["Loans"]);
+  expect(plan.operations).toMatchObject([
+    {
+      op: "schema.put_type",
+      key: "loan",
+      definition: {
+        fields: [
+          { key: "title" },
+          { key: "book", hidden: true, required: false },
+        ],
+      },
+    },
+    { op: "config.archive", kind: "type", key: "books" },
+  ]);
+});
 it("removes a page with only the queries no other page shows", () => {
   expect(removalPlan(home, "page", "reading").operations).toEqual([
     { op: "config.archive", kind: "page", key: "reading" },

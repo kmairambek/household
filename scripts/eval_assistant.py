@@ -3,6 +3,7 @@
 
 uv run python scripts/eval_assistant.py --model qwen3:4b                    # dashboards
 uv run python scripts/eval_assistant.py --model qwen3:4b --suite purposes   # new collections
+uv run python scripts/eval_assistant.py --model qwen3:4b --suite fields     # people, links, tags, limits
 Uses the production intent, model, compiler, and kernel path. No model responses are mocked.
 """
 
@@ -22,7 +23,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--model", default="qwen3:4b")
     parser.add_argument("--endpoint", default="http://127.0.0.1:11434/v1")
-    parser.add_argument("--suite", default="dashboards", choices=["dashboards", "purposes", "unseen"])
+    parser.add_argument(
+        "--suite", default="dashboards", choices=["dashboards", "purposes", "unseen", "fields"]
+    )
     parser.add_argument("--case", type=int, action="append")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
@@ -62,7 +65,9 @@ def main():
         from household.models import ChangeSet, Household, Member
         from household_sdk.contracts import ChangeRequest, Query
 
-        if args.suite != "dashboards":
+        if args.suite == "fields":
+            from tests.evals.field_support import CASES, PEOPLE, assert_shape, seed_operations
+        elif args.suite != "dashboards":
             from tests.evals.purpose_support import CASES, UNSEEN, assert_shape, seed_operations
 
             CASES = UNSEEN if args.suite == "unseen" else CASES
@@ -85,7 +90,13 @@ def main():
                     currency="KGS",
                 ),
             )
-            seed = seed_operations(case)
+            people = {}
+            if args.suite == "fields":
+                for name in PEOPLE:
+                    other = get_user_model().objects.create_user(f"{name}_{case['id']}", first_name=name)
+                    member = Member.objects.create(user=other, role="adult", household=actor.household)
+                    people[name] = f"member_{member.pk}"
+            seed = seed_operations(case, people) if people else seed_operations(case)
             if seed:
                 execute(
                     actor,
@@ -109,7 +120,10 @@ def main():
                 )
                 if case.get("expect") == "nothing":
                     assert not result.get("change"), "Changed something for a message that asked for nothing"
-                    row.update(valid=True, shape=True)
+                    row["valid"] = True
+                    if people:
+                        assert_shape(case, [], None, result["message"], people)
+                    row["shape"] = True
                 else:
                     assert result.get("change"), "No ChangeSet"
                     assert ChangeSet.objects.filter(household=actor.household).count() == bool(seed) + 1, (
@@ -120,7 +134,14 @@ def main():
                         if resource["kind"] == "query":
                             query_rows(actor, Query.model_validate(resource["body"]))
                     row["valid"] = True
-                    assert_shape(case, context["resources"])
+                    if people:
+
+                        def rows(type_key, actor=actor):
+                            return query_rows(actor, Query(type_key=type_key))["rows"]
+
+                        assert_shape(case, context["resources"], rows, result["message"], people)
+                    else:
+                        assert_shape(case, context["resources"])
                     row["shape"] = True
                     row["operations"] = result["change"]["operation_count"]
             except Exception as exc:

@@ -1,8 +1,9 @@
 import { t } from "../i18n";
 import { dateTimeInput, dateTimeValue } from "../utils";
-import { periods } from "../queryGrammar";
+import { groupable, operators, periods } from "../queryGrammar";
 import type { Filter, QuerySpec, Scalar } from "../queryGrammar";
 import type { FieldDef, State, TypeDef } from "../types";
+import { PersonOptions, useEntries } from "./Fields";
 
 const options = (items: FieldDef[]) =>
   items.map((f) => (
@@ -10,6 +11,77 @@ const options = (items: FieldDef[]) =>
       {f.label}
     </option>
   ));
+
+/** Choose a person or an entry of another collection, or several of them. */
+function PointingValue({
+  field,
+  filter,
+  state,
+  onChange,
+}: {
+  field: FieldDef;
+  filter: Filter;
+  state: State;
+  onChange: (value: Filter["value"]) => void;
+}) {
+  const several = filter.op === "in";
+  const chosen = (
+    Array.isArray(filter.value) ? filter.value : [filter.value ?? ""]
+  ).map(String);
+  const found = useEntries(
+    field.type_key ?? "",
+    state,
+    field.kind === "record",
+  );
+  const missing = chosen.filter(
+    (key) => key && !found.entries.some((entry) => entry.key === key),
+  );
+  return (
+    <>
+      <select
+        multiple={several}
+        value={several ? chosen : chosen[0]}
+        onChange={(event) =>
+          onChange(
+            several
+              ? [...event.target.selectedOptions]
+                  .map((option) => option.value)
+                  .slice(0, 20)
+              : event.target.value || null,
+          )
+        }
+      >
+        {!several && <option value="">{t("editor.choose")}</option>}
+        {field.kind === "member" ? (
+          <PersonOptions state={state} selected={chosen[0]} />
+        ) : (
+          <>
+            {missing.map((key) => (
+              <option key={key} value={key}>
+                {t("field.not_listed")}
+              </option>
+            ))}
+            {found.entries.map((entry) => (
+              <option key={entry.key} value={entry.key}>
+                {entry.name}
+              </option>
+            ))}
+          </>
+        )}
+      </select>
+      {found.many && (
+        <input
+          type="search"
+          maxLength={200}
+          aria-label={t("field.find", { collection: found.type?.body.plural })}
+          placeholder={t("field.find", { collection: found.type?.body.plural })}
+          value={found.text}
+          onChange={(event) => found.setText(event.target.value)}
+        />
+      )}
+    </>
+  );
+}
 
 export function FilterRows({
   where,
@@ -73,22 +145,8 @@ export function FilterRows({
                   })
                 }
               >
-                {[
-                  "eq",
-                  "ne",
-                  "lt",
-                  "lte",
-                  "gt",
-                  "gte",
-                  "contains",
-                  "in",
-                  "is_empty",
-                ].map((op) => (
-                  <option
-                    key={op}
-                    value={op}
-                    disabled={op === "contains" && field.kind !== "text"}
-                  >
+                {operators(field.kind).map((op) => (
+                  <option key={op} value={op}>
                     {t(`operator.${op}`)}
                   </option>
                 ))}
@@ -109,6 +167,20 @@ export function FilterRows({
                   <option value="true">{t("editor.empty_value")}</option>
                   <option value="false">{t("editor.not_empty_value")}</option>
                 </select>
+              </label>
+            ) : ["member", "record"].includes(field.kind) &&
+              filter.op !== "contains" ? (
+              <label>
+                {t("editor.value")}
+                <PointingValue
+                  key={`${field.key}:${filter.op}`}
+                  field={field}
+                  filter={filter}
+                  state={state}
+                  onChange={(value) =>
+                    changeFilter(index, { ...filter, value })
+                  }
+                />
               </label>
             ) : filter.op === "in" ? (
               <label>
@@ -231,9 +303,7 @@ export function QueryControls({
   const fields = type.fields.filter((f) => f.read !== "private" && !f.hidden);
   const dates = fields.filter((f) => ["date", "datetime"].includes(f.kind));
   const numeric = fields.filter((f) => ["money", "number"].includes(f.kind));
-  const groupable = fields.filter((f) =>
-    ["date", "datetime", "text", "choice", "boolean"].includes(f.kind),
-  );
+  const groups = fields.filter((f) => groupable.includes(f.kind));
   const update = (change: Partial<QuerySpec>) => onChange({ ...q, ...change });
   return (
     <fieldset className="query-controls">
@@ -339,7 +409,7 @@ export function QueryControls({
             }}
           >
             <option value="">{t("editor.none")}</option>
-            {options(groupable)}
+            {options(groups)}
           </select>
         </label>
         {q.group_by &&

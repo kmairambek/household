@@ -5,6 +5,9 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validat
 Key = Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]{0,63}$")]
 Label = Annotated[str, Field(min_length=1, max_length=100)]
 Scalar = str | int | float | bool | None
+Number = int | float
+# What one field of an entry holds. Only `tags` holds several words.
+Value = Scalar | Annotated[list[str], Field(max_length=20)]
 
 # Drawings bundled with the interface. A name is data, like a label; the screens fall back to a table.
 ICONS = (
@@ -33,14 +36,39 @@ class Policy(Contract):
     sealed: bool = False
 
 
+# These say nothing on their own, so they cannot name an entry.
+NAMELESS = ("member", "record", "tags")
+
+
 class FieldDef(Contract):
     key: Key
     label: Label
-    kind: Literal["text", "number", "money", "date", "datetime", "boolean", "choice"] = Field(
-        description="number: counts, weights, temperatures, durations, scores. money: only prices and payments. choice: a fixed list in options"
+    kind: Literal[
+        "text",
+        "number",
+        "money",
+        "date",
+        "datetime",
+        "boolean",
+        "choice",
+        "tags",
+        "link",
+        "member",
+        "record",
+    ] = Field(
+        description="number: counts, weights, temperatures, durations, scores. money: only prices and payments. choice: one of a fixed list in options. tags: several short words. link: a web address. member: someone with their own account in this household; use text for a child, pet or anybody else. record: an entry of the collection in type_key"
     )
     required: bool = False
     options: list[Label] = Field(default_factory=list, max_length=30)
+    type_key: Key | None = Field(
+        default=None, description="Only for kind record: the collection to choose from"
+    )
+    min: Number | None = Field(
+        default=None, ge=-1e15, le=1e15, description="Only for kind number: lowest value"
+    )
+    max: Number | None = Field(
+        default=None, ge=-1e15, le=1e15, description="Only for kind number: highest value"
+    )
     read: Literal["household", "adults", "private"] = "household"
     sealed: bool = False
     hidden: bool = Field(
@@ -53,6 +81,12 @@ class FieldDef(Contract):
             raise ValueError("Choice fields require unique options")
         if self.kind != "choice" and self.options:
             raise ValueError("Only choice fields accept options")
+        if (self.kind == "record") != (self.type_key is not None):
+            raise ValueError("Record fields, and only they, need type_key: the collection to choose from")
+        if self.kind != "number" and (self.min is not None or self.max is not None):
+            raise ValueError("Only number fields accept min and max")
+        if self.min is not None and self.max is not None and self.min >= self.max:
+            raise ValueError("min must be lower than max")
         if self.hidden and self.required:
             raise ValueError("A hidden field cannot be required")
         return self
@@ -70,8 +104,11 @@ class TypeDef(Contract):
         keys = [f.key for f in self.fields]
         if len(set(keys)) != len(keys) or self.title_field not in keys:
             raise ValueError("Fields must be unique and include title_field")
-        if next(f for f in self.fields if f.key == self.title_field).hidden:
+        title = next(f for f in self.fields if f.key == self.title_field)
+        if title.hidden:
             raise ValueError("The title field cannot be hidden")
+        if title.kind in NAMELESS:
+            raise ValueError("The title field needs a value of its own, such as text")
         return self
 
 
@@ -284,14 +321,14 @@ class CreateRecord(Contract):
     op: Literal["records.create"]
     key: Key
     type_key: Key
-    data: dict[Key, Scalar]
+    data: dict[Key, Value]
     visibility: Literal["household", "adults", "private"] = "household"
 
 
 class UpdateRecord(Contract):
     op: Literal["records.update"]
     key: Key
-    data: dict[Key, Scalar]
+    data: dict[Key, Value]
     visibility: Literal["household", "adults", "private"] | None = Field(
         default=None, description="Only the person who added the record may change who sees it"
     )
@@ -303,6 +340,8 @@ class ArchiveRecord(Contract):
 
 
 class PutRelation(Contract):
+    """Kept for households that already use it. New collections use a field of kind record."""
+
     op: Literal["schema.put_relation"]
     key: Key
     label: Label
