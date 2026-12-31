@@ -1,0 +1,136 @@
+{
+  "key": "health",
+  "icon": "heart",
+  "tags": [
+    "planning"
+  ],
+  "label": {
+    "en": "Health and medication",
+    "ru": "Здоровье и лекарства"
+  },
+  "description": {
+    "en": "An adult-only medication log with a review 7 days after each start date. The recorded interval is a note and does not change that reminder.",
+    "ru": "Журнал лекарств для взрослых: проверка через 7 дней после начала. Записанный интервал — заметка, он не меняет напоминание."
+  },
+  "operations": [
+    {
+      "op": "schema.put_type",
+      "key": "medication",
+      "definition": {
+        "label": "$t:text.3",
+        "plural": "$t:text.4",
+        "title_field": "title",
+        "policy": {
+          "read": "adults",
+          "write": "adults"
+        },
+        "fields": [
+          {
+            "key": "title",
+            "label": "$t:text.5",
+            "kind": "text",
+            "required": true
+          },
+          {
+            "key": "dose",
+            "label": "$t:text.0",
+            "kind": "text"
+          },
+          {
+            "key": "start",
+            "label": "$t:text.1",
+            "kind": "date"
+          },
+          {
+            "key": "every_days",
+            "label": "$t:text.2",
+            "kind": "number"
+          }
+        ]
+      }
+    },
+    {
+      "op": "ui.put_page",
+      "key": "health",
+      "definition": {
+        "title": "$t:text.8",
+        "icon": "heart",
+        "description": "$t:text.9",
+        "policy": {
+          "read": "adults",
+          "write": "adults"
+        },
+        "components": [
+          {
+            "key": "medications",
+            "kind": "table",
+            "title": "$t:text.6",
+            "type_key": "medication"
+          },
+          {
+            "key": "add_medication",
+            "kind": "form",
+            "title": "$t:text.7",
+            "type_key": "medication"
+          }
+        ]
+      }
+    },
+    {
+      "op": "workflow.put",
+      "key": "medication_review",
+      "definition": {
+        "label": "$t:text.10",
+        "type_key": "medication",
+        "recipients": "adults",
+        "days_before": 0,
+        "date_field": "start",
+        "schedule": "relative",
+        "offset_days": 7
+      }
+    }
+  ],
+  "samples": [
+    {
+      "op": "records.create",
+      "key": "sample_medication",
+      "type_key": "medication",
+      "data": {
+        "title": "$t:text.11",
+        "dose": "",
+        "start": "$date:today+0",
+        "every_days": 7
+      }
+    }
+  ],
+  "strings": {
+    "en": {
+      "text.0": "Dose notes",
+      "text.1": "Start date",
+      "text.2": "Recorded interval (days)",
+      "text.3": "Medication",
+      "text.4": "Medications",
+      "text.5": "Title",
+      "text.6": "Medication log",
+      "text.7": "Add an entry",
+      "text.8": "Health and medication",
+      "text.9": "An adult-only medication log with a review 7 days after each start date. The recorded interval is a note and does not change that reminder.",
+      "text.10": "Review 7 days after start",
+      "text.11": "Example entry — replace with your own"
+    },
+    "ru": {
+      "text.0": "Заметки о дозировке",
+      "text.1": "Дата начала",
+      "text.2": "Записанный интервал (дни)",
+      "text.3": "Лекарство",
+      "text.4": "Лекарства",
+      "text.5": "Название",
+      "text.6": "Журнал лекарств",
+      "text.7": "Добавить запись",
+      "text.8": "Здоровье и лекарства",
+      "text.9": "Журнал лекарств для взрослых: проверка через 7 дней после начала. Записанный интервал — заметка, он не меняет напоминание.",
+      "text.10": "Проверить через 7 дней после начала",
+      "text.11": "Пример — замените своей записью"
+    }
+  }
+}

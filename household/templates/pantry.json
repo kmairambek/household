@@ -1,0 +1,168 @@
+{
+  "key": "pantry",
+  "icon": "package",
+  "tags": [
+    "everyday"
+  ],
+  "label": {
+    "en": "Pantry",
+    "ru": "Запасы продуктов"
+  },
+  "description": {
+    "en": "Track quantities and expiry dates. Reminders begin three days before expiry.",
+    "ru": "Количество и сроки годности. Напоминания начинаются за три дня до срока."
+  },
+  "operations": [
+    {
+      "op": "schema.put_type",
+      "key": "pantry_item",
+      "definition": {
+        "label": "$t:text.6",
+        "plural": "$t:text.7",
+        "title_field": "title",
+        "policy": {
+          "read": "household",
+          "write": "household"
+        },
+        "fields": [
+          {
+            "key": "title",
+            "label": "$t:text.8",
+            "kind": "text",
+            "required": true
+          },
+          {
+            "key": "quantity",
+            "label": "$t:text.0",
+            "kind": "text"
+          },
+          {
+            "key": "expires",
+            "label": "$t:text.1",
+            "kind": "date"
+          },
+          {
+            "key": "location",
+            "label": "$t:text.5",
+            "kind": "choice",
+            "options": [
+              "$t:text.2",
+              "$t:text.3",
+              "$t:text.4"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "op": "query.save",
+      "key": "pantry_expiry",
+      "definition": {
+        "type_key": "pantry_item",
+        "order_by": "expires"
+      }
+    },
+    {
+      "op": "ui.put_page",
+      "key": "pantry",
+      "definition": {
+        "title": "$t:text.12",
+        "icon": "package",
+        "description": "$t:text.13",
+        "policy": {
+          "read": "household",
+          "write": "adults"
+        },
+        "components": [
+          {
+            "key": "stock",
+            "kind": "table",
+            "title": "$t:text.9",
+            "query_key": "pantry_expiry"
+          },
+          {
+            "key": "agenda",
+            "kind": "agenda",
+            "title": "$t:text.10",
+            "type_key": "pantry_item",
+            "fields": [
+              "expires",
+              "title",
+              "quantity"
+            ]
+          },
+          {
+            "key": "add_stock",
+            "kind": "form",
+            "title": "$t:text.11",
+            "type_key": "pantry_item"
+          }
+        ]
+      }
+    },
+    {
+      "op": "workflow.put",
+      "key": "pantry_expiry",
+      "definition": {
+        "label": "$t:text.14",
+        "type_key": "pantry_item",
+        "recipients": "household",
+        "days_before": 3,
+        "date_field": "expires"
+      }
+    }
+  ],
+  "samples": [
+    {
+      "op": "records.create",
+      "key": "sample_pantry",
+      "type_key": "pantry_item",
+      "data": {
+        "title": "$t:text.15",
+        "quantity": "2",
+        "expires": "$date:today+3",
+        "location": "$t:text.16"
+      }
+    }
+  ],
+  "strings": {
+    "en": {
+      "text.0": "Quantity",
+      "text.1": "Expiry date",
+      "text.2": "Cupboard",
+      "text.3": "Fridge",
+      "text.4": "Freezer",
+      "text.5": "Location",
+      "text.6": "Pantry item",
+      "text.7": "Pantry items",
+      "text.8": "Title",
+      "text.9": "Pantry",
+      "text.10": "Expiring in 30 days",
+      "text.11": "Add stock",
+      "text.12": "Pantry",
+      "text.13": "Track quantities and expiry dates. Reminders begin three days before expiry.",
+      "text.14": "Pantry expiry",
+      "text.15": "Yoghurt",
+      "text.16": "Fridge"
+    },
+    "ru": {
+      "text.0": "Количество",
+      "text.1": "Срок годности",
+      "text.2": "Шкаф",
+      "text.3": "Холодильник",
+      "text.4": "Морозильник",
+      "text.5": "Место хранения",
+      "text.6": "Продукт в запасе",
+      "text.7": "Запасы",
+      "text.8": "Название",
+      "text.9": "Запасы",
+      "text.10": "Сроки в ближайшие 30 дней",
+      "text.11": "Добавить продукт",
+      "text.12": "Запасы продуктов",
+      "text.13": "Количество и сроки годности. Напоминания начинаются за три дня до срока.",
+      "text.14": "Срок годности продукта",
+      "text.15": "Йогурт",
+      "text.16": "Холодильник"
+    }
+  }
+}

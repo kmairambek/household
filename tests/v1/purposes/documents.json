@@ -1,0 +1,385 @@
+{
+  "purpose": "Documents",
+  "setup": [
+    {
+      "op": "schema.put_type",
+      "key": "document",
+      "definition": {
+        "label": "Document",
+        "plural": "Documents",
+        "title_field": "title",
+        "fields": [
+          {
+            "key": "title",
+            "label": "Title",
+            "kind": "text",
+            "required": true
+          },
+          {
+            "key": "kind",
+            "label": "Kind",
+            "kind": "choice",
+            "options": [
+              "Passport",
+              "Contract"
+            ]
+          },
+          {
+            "key": "expires",
+            "label": "Expires",
+            "kind": "date"
+          }
+        ],
+        "policy": {
+          "read": "adults",
+          "write": "adults"
+        }
+      }
+    },
+    {
+      "op": "records.create",
+      "key": "d1",
+      "type_key": "document",
+      "data": {
+        "title": "Passport",
+        "kind": "Passport",
+        "expires": "2027-01-01"
+      }
+    }
+  ],
+  "needs": [
+    {
+      "id": "expiry",
+      "want": "Be warned a month before a document expires",
+      "operations": [
+        {
+          "op": "workflow.put",
+          "key": "expiry",
+          "definition": {
+            "label": "Expiry",
+            "type_key": "document",
+            "date_field": "expires",
+            "days_before": 30,
+            "recipients": "adults"
+          }
+        }
+      ]
+    },
+    {
+      "id": "small_pdf",
+      "want": "Attach a small PDF",
+      "upload": {
+        "filename": "lease.pdf",
+        "prefix_hex": "255044462d312e370a",
+        "megabytes": 1
+      }
+    },
+    {
+      "id": "scanned_pdf",
+      "want": "Attach a 12 MB scan",
+      "upload": {
+        "filename": "scan.pdf",
+        "prefix_hex": "255044462d312e370a",
+        "megabytes": 12
+      },
+      "gap": {
+        "run": 5,
+        "blocked_by": "file_size"
+      }
+    },
+    {
+      "id": "iphone_photo",
+      "want": "Attach a photo straight from an iPhone (HEIC)",
+      "upload": {
+        "filename": "IMG_0001.HEIC",
+        "prefix_hex": "0000001866747970686569630000000068656963",
+        "megabytes": 2
+      },
+      "gap": {
+        "run": 5,
+        "blocked_by": "file_type"
+      }
+    },
+    {
+      "id": "whose",
+      "want": "Say whose document it is, including a child without an account",
+      "operations": [
+        {
+          "op": "schema.put_type",
+          "key": "person",
+          "definition": {
+            "label": "Person",
+            "plural": "People",
+            "title_field": "title",
+            "fields": [
+              {
+                "key": "title",
+                "label": "Title",
+                "kind": "text",
+                "required": true
+              }
+            ]
+          }
+        },
+        {
+          "op": "schema.put_type",
+          "key": "document",
+          "definition": {
+            "label": "Document",
+            "plural": "Documents",
+            "title_field": "title",
+            "fields": [
+              {
+                "key": "title",
+                "label": "Title",
+                "kind": "text",
+                "required": true
+              },
+              {
+                "key": "kind",
+                "label": "Kind",
+                "kind": "choice",
+                "options": [
+                  "Passport",
+                  "Contract"
+                ]
+              },
+              {
+                "key": "expires",
+                "label": "Expires",
+                "kind": "date"
+              },
+              {
+                "key": "person",
+                "label": "Person",
+                "kind": "record",
+                "type_key": "person"
+              }
+            ],
+            "policy": {
+              "read": "adults",
+              "write": "adults"
+            }
+          }
+        }
+      ],
+      "gap": {
+        "run": 4,
+        "blocked_by": "fields.3.kind"
+      }
+    },
+    {
+      "id": "retire",
+      "want": "Remove a collection we no longer use, with its page, chart and reminder",
+      "operations": [
+        {
+          "op": "query.save",
+          "key": "q_kinds",
+          "definition": {
+            "type_key": "document",
+            "aggregate": "count",
+            "group_by": {
+              "field": "kind"
+            }
+          }
+        },
+        {
+          "op": "ui.put_page",
+          "key": "documents",
+          "definition": {
+            "title": "Documents",
+            "policy": {
+              "read": "adults",
+              "write": "adults"
+            },
+            "components": [
+              {
+                "key": "kinds",
+                "kind": "chart",
+                "title": "Kinds",
+                "query_key": "q_kinds",
+                "chart": {
+                  "type": "bar"
+                }
+              }
+            ]
+          }
+        },
+        {
+          "op": "workflow.put",
+          "key": "expiry",
+          "definition": {
+            "label": "Expiry",
+            "type_key": "document",
+            "date_field": "expires",
+            "recipients": "adults"
+          }
+        },
+        {
+          "op": "config.archive",
+          "kind": "workflow",
+          "key": "expiry"
+        },
+        {
+          "op": "config.archive",
+          "kind": "page",
+          "key": "documents"
+        },
+        {
+          "op": "config.archive",
+          "kind": "query",
+          "key": "q_kinds"
+        },
+        {
+          "op": "config.archive",
+          "kind": "type",
+          "key": "document"
+        }
+      ]
+    },
+    {
+      "id": "bring_back",
+      "want": "Bring back a collection we removed, with everything in it",
+      "operations": [
+        {
+          "op": "config.archive",
+          "kind": "type",
+          "key": "document"
+        },
+        {
+          "op": "config.restore",
+          "kind": "type",
+          "key": "document"
+        },
+        {
+          "op": "records.update",
+          "key": "d1",
+          "data": {
+            "title": "Old passport"
+          }
+        }
+      ]
+    },
+    {
+      "id": "stop_asking",
+      "want": "Stop asking for a field without losing what is saved in it",
+      "operations": [
+        {
+          "op": "schema.put_type",
+          "key": "document",
+          "definition": {
+            "label": "Document",
+            "plural": "Documents",
+            "title_field": "title",
+            "fields": [
+              {
+                "key": "title",
+                "label": "Title",
+                "kind": "text",
+                "required": true
+              },
+              {
+                "key": "kind",
+                "label": "Kind",
+                "kind": "choice",
+                "options": [
+                  "Passport",
+                  "Contract"
+                ],
+                "hidden": true
+              },
+              {
+                "key": "expires",
+                "label": "Expires",
+                "kind": "date"
+              }
+            ],
+            "policy": {
+              "read": "adults",
+              "write": "adults"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "keep_unseen",
+      "want": "Add a block to the shared page without losing one that only its author can see",
+      "meanwhile": [
+        {
+          "op": "schema.put_type",
+          "key": "letter",
+          "definition": {
+            "label": "Letter",
+            "plural": "Letters",
+            "title_field": "title",
+            "fields": [
+              {
+                "key": "title",
+                "label": "Title",
+                "kind": "text"
+              }
+            ],
+            "policy": {
+              "read": "private",
+              "write": "private"
+            }
+          }
+        },
+        {
+          "op": "ui.put_page",
+          "key": "papers",
+          "definition": {
+            "title": "Papers",
+            "components": [
+              {
+                "key": "all",
+                "kind": "table",
+                "title": "Documents",
+                "type_key": "document"
+              },
+              {
+                "key": "mine",
+                "kind": "list",
+                "title": "My letters",
+                "type_key": "letter"
+              }
+            ]
+          }
+        }
+      ],
+      "reread": true,
+      "operations": [
+        {
+          "op": "ui.put_page",
+          "key": "papers",
+          "definition": {
+            "title": "Papers",
+            "components": [
+              {
+                "key": "all",
+                "kind": "table",
+                "title": "Documents",
+                "type_key": "document"
+              },
+              {
+                "key": "add",
+                "kind": "form",
+                "title": "Add a document",
+                "type_key": "document"
+              }
+            ]
+          }
+        }
+      ],
+      "keeps": {
+        "page": "papers",
+        "components": [
+          "all",
+          "mine",
+          "add"
+        ]
+      }
+    }
+  ]
+}

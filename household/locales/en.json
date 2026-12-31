@@ -1,0 +1,180 @@
+{
+  "language_name": "English",
+  "prefixes": [
+    "please",
+    "could you",
+    "can you",
+    "would you",
+    "will you",
+    "i would like you to",
+    "i'd like you to",
+    "i want you to",
+    "i want to",
+    "i'd like to",
+    "i would like to",
+    "let's",
+    "hey",
+    "okay",
+    "ok"
+  ],
+  "read": [
+    "how many",
+    "how much",
+    "show",
+    "list",
+    "count",
+    "what",
+    "which",
+    "when",
+    "where",
+    "do we",
+    "are there",
+    "tell me"
+  ],
+  "add": [
+    "add"
+  ],
+  "update": [
+    "set",
+    "update",
+    "change",
+    "mark",
+    "rename"
+  ],
+  "archive": [
+    "archive",
+    "remove",
+    "delete"
+  ],
+  "restore": [
+    "restore"
+  ],
+  "build": [
+    "create",
+    "make",
+    "build",
+    "set up",
+    "configure",
+    "track",
+    "use",
+    "switch"
+  ],
+  "space_nouns": [
+    "list",
+    "tracker",
+    "planner"
+  ],
+  "advanced": [
+    "entity",
+    "entities",
+    "homepage",
+    "workflow",
+    "relation",
+    "link",
+    "remind",
+    "reminder",
+    "reminders",
+    "dashboard"
+  ],
+  "configuration": [
+    "theme",
+    "mode",
+    "page",
+    "pages",
+    "entity",
+    "entities",
+    "dashboard",
+    "menu",
+    "schema",
+    "field",
+    "column",
+    "form",
+    "layout",
+    "workflow",
+    "reminder",
+    "accent",
+    "appearance"
+  ],
+  "theme_words": [
+    "theme",
+    "mode",
+    "accent",
+    "appearance"
+  ],
+  "theme_scheme_light": [
+    "light"
+  ],
+  "theme_scheme_dark": [
+    "dark"
+  ],
+  "theme_scheme_auto": [
+    "auto",
+    "automatic",
+    "system"
+  ],
+  "theme_accent_teal": [
+    "teal"
+  ],
+  "theme_accent_blue": [
+    "blue"
+  ],
+  "theme_accent_violet": [
+    "violet"
+  ],
+  "theme_accent_forest": [
+    "forest"
+  ],
+  "theme_accent_ocean": [
+    "ocean"
+  ],
+  "theme_accent_sunset": [
+    "sunset"
+  ],
+  "theme_accent_plum": [
+    "plum"
+  ],
+  "theme_accent_slate": [
+    "slate"
+  ],
+  "theme_accent_telegram": [
+    "telegram"
+  ],
+  "page_words": [
+    "page",
+    "pages",
+    "dashboard",
+    "dashboards",
+    "homepage",
+    "chart",
+    "charts",
+    "metric",
+    "metrics",
+    "entity",
+    "entities",
+    "menu",
+    "graph",
+    "graphs",
+    "donut",
+    "progress"
+  ],
+  "page_places": [
+    "on the homepage",
+    "on homepage",
+    "on the home page",
+    "on home page",
+    "on this page"
+  ],
+  "page_place_verbs": [
+    "add",
+    "show",
+    "display",
+    "place"
+  ],
+  "confirmations": [
+    "yes",
+    "do it",
+    "confirm",
+    "go ahead"
+  ],
+  "glossary": []
+}

@@ -1,0 +1,126 @@
+# Architecture and implementation decisions
+
+The current design was derived from the user's latest Codex discussion and the [Household Kernel Architecture artifact, v0.1](https://claude.ai/code/artifact/0576f532-2631-4f39-8cb6-445118c62a26). The latest discussion superseded the earlier proposal/approval flow: routine internal changes execute automatically.
+
+## Trust and execution
+
+```text
+React web / Telegram Mini App / Python HTTP SDK / external agent
+             | session + CSRF, or scoped bearer capability
+         Django-Bolt API
+             | server-resolved member
+         Household executor
+             | bounded, validated operations
+             | household row lock + version check of each changed item
+             | resource changes + history in one transaction
+          PostgreSQL
+
+Assistant endpoint -> configured model -> typed plan -> same executor
+Reminder worker -> current permissions -> in-app entries + Telegram delivery outbox
+Telegram webhook / polling -> encrypted inbox -> worker -> same assistant executor
+Bot voice -> encrypted transcript -> explicit Run -> same assistant executor
+ChangeSet -> transactional outbox -> bounded worker -> signed webhook recipient
+Voice capture/upload -> authenticated audio endpoint -> isolated local speech service
+                     -> editable transcript -> ordinary assistant request
+```
+
+The model response is data, never a Python module, SQL statement, HTML document, or script. No interpreter or general expression engine is exposed. The backend implementation itself is trusted code and contains the provider adapter in the same process. This is a modular monolith, not a claim of process-level isolation between application and provider code. No model output is executed.
+
+## Several people at once
+
+Saves are applied one at a time under the household lock. `expected_version` is the household version
+the caller last read. A save is refused with `version_conflict` only when an item it changes has a
+newer version than that, and the message names the item. Items the caller may not see are never named.
+
+People can also change two halves of one thing, such as a saved query and the page that shows it. After
+every change to a collection or query, the executor checks what is built on it and refuses the change
+with `would_break` if something that worked would stop working.
+
+Undo compares each item with the snapshot from that change. It is refused when someone changed one of
+those items later, or when it would hide entries or fields saved since.
+
+A shared page or collection can hold parts its editor may not see. Saving it keeps those parts in place.
+
+Python keeps the contract library, policy checks, Django transactions, worker, and provider code in one language. React renders a finite component catalog. Atomicity comes from PostgreSQL, not language choice. Rust would add a second build and FFI boundary without evidence that validation is the bottleneck; consider it only after profiling the pure contract layer.
+
+The assistant narrows structured output to the requested task. Basic list creation uses a typed `AppDraft`, compiled by trusted code into schema and page operations with matching bindings. Read questions cannot submit mutations. Updates first read permitted records, then use their actual keys and typed fields. The executor still validates every resulting operation and commits the complete batch atomically. Provider requests use a 150-second planning budget checked between stages, HTTP inactivity timeouts of at most 75 seconds, and elapsed-time checks while reading responses; the planning budget is not a preemptive wall-clock deadline.
+
+## Stored primitives
+
+- `Household`: isolation boundary, current version, timezone, locale, currency, cloud consent and model selection.
+- `Member`: one user's role in one household, active flag and unique membership. A user may join multiple households; a session selects one.
+- `HouseholdInvite`, `DeviceSession`, `APIToken`: expiring single-use invitations, revocable device sessions, scoped external capabilities. Secret tokens are hashed; device metadata never returns a login cookie.
+- `Resource`: an indexed `(household, kind, key)` document with owner, JSONB body, archive flag, and `version`, the household version that last changed it. Kinds: type, record, relation, edge, page, query, workflow, theme, attachment, view. A `view` is one person's arrangement of a page; only its owner can read it.
+- `ChangeSet`: immutable-through-API receipts with before/after snapshots, actor, role at commit, source, request digest, idempotency key, and sequential household version. Old-role summaries are redacted after role changes.
+- `Notification`: internal recipient, workflow, source record, date occurrence; no copied private record text.
+- `AgentTurn`: request digest, state, role-bound reply and result receipt; no saved original prompts. Current-role summaries support recent context on local models.
+- `Webhook`, `WebhookDelivery`: owner-controlled approved destinations, transactionally queued metadata events, durable retries and leases.
+
+All tenant resource/history/inbox/turn/webhook/outbox tables use forced PostgreSQL RLS. The runtime role lacks `BYPASSRLS`, superuser privileges, and schema ownership. Each scoped transaction sets a transaction-local household ID. Missing scope denies tenant data. Identity tables are managed by trusted authentication code.
+
+## Versioned SDK operations
+
+| Namespace | Implemented operations |
+| --- | --- |
+| schema | `put_type`, `put_relation` |
+| records | `create`, `update`, `archive`, `restore`, `link`, `unlink` |
+| query | `save`, read-only query execution |
+| ui | `put_page`, `set_theme`, `arrange_page` for the caller's own view of a page |
+| workflow | `put` for date, relative, weekly and yearly reminders |
+| config | `archive` and `restore` for a collection, page, query, relation or reminder |
+| files | scanned upload `attach`, `archive`, `restore`; private authenticated download |
+| system | describe, history, undo; redo by undoing an undo |
+
+Field kinds: text, number, money, date, timezone-aware datetime, boolean, choice. Money is a bounded decimal string with at most two fractional digits; aggregation uses `Decimal`. Household currency controls display; changing it does not convert stored amounts.
+
+A collection can change after use as long as every saved value stays valid. Labels, field order and new optional fields are free. Choices can be added, and removed when no entry uses them, counting archived entries. A required field can become optional, and `hidden` stops asking for a field without losing its values. A field's kind, its audience and the collection's audience stay fixed. The rules live in `household/configuration.py`.
+
+`config.archive` refuses while something live still uses the item and names it, except for another person's private page, which it only counts. `config.restore` checks the item as if it were new. `GET /api/archive` lists what the person may bring back, with the parts each item needs first. Record archival is soft deletion, and only the person who added a record may change who sees it. Relations use explicit endpoints and can only connect records in the same household with the expected types. Both endpoint permissions are checked.
+
+Pages use `table`, `list`, `cards`, `form`, `metric`, `agenda`, `chart` and plain `text`. Page replacement is an atomic `ui.put_page`; `home` configures the homepage. Grammar 1.1 adds relative periods, grouped count/sum/avg/min/max, previous-period comparisons, SVG chart marks and swipe rails. Legacy `daily_totals` and `current_month` queries normalise at read time without rewriting stored rows. Every binding retains viewer field/record authorisation. The interpreter considers at most 2,000 visible records per type and returns at most 200 rows; larger reads fail closed. Aggregates are computed before the return limit. Both the visual page editor and compact model PageDraft compiler use the same kernel operations. See [dashboard grammar and model planning](assistant-planning.md).
+
+ChangeSets allow up to 40 operations and 200 KB. Each household has a 10,000-resource ceiling, including archived keys. These are deliberate first-release budgets; they are not advertised as arbitrary-scale database support.
+
+## Deliberate differences from the artifact
+
+| Artifact direction | First implementation |
+| --- | --- |
+| Separate gateway, agent, kernel, objects, worker | One backend image, API process, worker process, PostgreSQL, Caddy frontend; private file object volume and isolated antivirus service |
+| TypeScript or Rust kernel | Python contracts and executor; no FFI |
+| A2UI / AG-UI / CopilotKit | Own versioned component format and React renderer; no claim of protocol compatibility |
+| WebSocket patches | Non-overlapping polling for application state, plus authenticated SSE for assistant progress |
+| LangGraph checkpointed conversational agent | Durable bounded turn records and commit recovery, no global transcript or shared household chat memory |
+| Flexible formulas and graph query joins | Explicit scalar predicates, count/sum, typed edges; no arbitrary expressions |
+| Full snapshot restore | Same-actor undo that compares each item with its snapshot; later work on other items does not block it |
+| Broad workflows | Date, relative, weekly and yearly reminders; Telegram and signed metadata delivery; no recursive agent triggers |
+| Files, voice, web push | Local voice transcription and scanned private attachments implemented; AI file ingestion and web push deferred |
+
+The first usable unit is a household-created data type plus records plus a live page plus a reminder. The shipped templates exercise this path without a model. The model adapter uses the same operations for arbitrary supported domains.
+
+See primary references for [Django transaction semantics](https://docs.djangoproject.com/en/5.2/topics/db/transactions/), [PostgreSQL row security](https://www.postgresql.org/docs/17/ddl-rowsecurity.html), and [Bolt middleware integration](https://bolt.farhana.li/topics/middleware/).
+
+## Telegram, templates and operations
+
+Telegram is one more surface and channel. The
+Mini App at `/tg` uses the same renderer with a small typed SDK adapter, an in-memory/session
+storage bearer, native navigation/actions and safe-area/theme integration. It does not enroll
+in the offline cache. The web surface keeps Strict cookies and CSRF; Telegram uses revocable
+`DeviceSession` rows with cookie-independent active-household state.
+
+`TelegramAccount`, hashed `TelegramLinkToken`, encrypted `TelegramUpdate`/identity messages,
+and rate budgets are trusted identity tables. `TelegramChat` and `NotificationDelivery` are
+tenant tables with forced RLS. Inbound webhooks only authenticate and enqueue; polling feeds
+the same inbox. Workers claim leases, run bounded handlers, and reauthorize deliveries against
+current identity/membership/resource policy. Daily digests and quiet hours use household time.
+
+JSON templates render localized contract operations and optional sample rows. A selected set
+runs under one household lock and outer transaction, splitting only at the 40-operation batch
+boundary. Each batch binds the entire selection fingerprint for safe retry. Yearly reminders
+and date/datetime agendas are additive household.v1 features. Personal light/dark/auto mode
+resolves separately from the household's palette/accent and density.
+
+Operations share the existing monolith: sanitized JSON request logs, optional Sentry, private
+Prometheus metrics, a durable worker heartbeat, versioned images, and a scheduled backup
+container. Backups coordinate a PostgreSQL snapshot and private object archive; a scratch
+restore verifies all table counts and object hashes. See the
+[runbook](runbook.md).

@@ -1,0 +1,164 @@
+{
+  "key": "budget",
+  "icon": "wallet",
+  "tags": [
+    "planning"
+  ],
+  "label": {
+    "en": "Budget",
+    "ru": "Бюджет"
+  },
+  "description": {
+    "en": "Record expenses and their total in the household currency. Visible to adults.",
+    "ru": "Расходы и итог в валюте семьи. Доступно взрослым."
+  },
+  "operations": [
+    {
+      "op": "schema.put_type",
+      "key": "expense",
+      "definition": {
+        "label": "$t:text.8",
+        "plural": "$t:text.9",
+        "title_field": "title",
+        "policy": {
+          "read": "adults",
+          "write": "adults"
+        },
+        "fields": [
+          {
+            "key": "title",
+            "label": "$t:text.10",
+            "kind": "text",
+            "required": true
+          },
+          {
+            "key": "amount",
+            "label": "$t:text.0",
+            "kind": "money"
+          },
+          {
+            "key": "date",
+            "label": "$t:text.1",
+            "kind": "date"
+          },
+          {
+            "key": "category",
+            "label": "$t:text.6",
+            "kind": "choice",
+            "options": [
+              "$t:text.2",
+              "$t:text.3",
+              "$t:text.4",
+              "$t:text.5"
+            ]
+          },
+          {
+            "key": "paid_by",
+            "label": "$t:text.7",
+            "kind": "text"
+          }
+        ]
+      }
+    },
+    {
+      "op": "query.save",
+      "key": "expense_total",
+      "definition": {
+        "type_key": "expense",
+        "aggregate": "sum",
+        "aggregate_field": "amount"
+      }
+    },
+    {
+      "op": "ui.put_page",
+      "key": "budget",
+      "definition": {
+        "title": "$t:text.14",
+        "icon": "wallet",
+        "description": "$t:text.15",
+        "policy": {
+          "read": "adults",
+          "write": "adults"
+        },
+        "components": [
+          {
+            "key": "expenses",
+            "kind": "table",
+            "title": "$t:text.11",
+            "type_key": "expense"
+          },
+          {
+            "key": "total",
+            "kind": "metric",
+            "title": "$t:text.12",
+            "query_key": "expense_total",
+            "span": "half"
+          },
+          {
+            "key": "add_expense",
+            "kind": "form",
+            "title": "$t:text.13",
+            "type_key": "expense",
+            "span": "half"
+          }
+        ]
+      }
+    }
+  ],
+  "samples": [
+    {
+      "op": "records.create",
+      "key": "sample_expense",
+      "type_key": "expense",
+      "data": {
+        "title": "$t:text.16",
+        "amount": "62.40",
+        "date": "$date:today+0",
+        "category": "$t:text.17",
+        "paid_by": ""
+      }
+    }
+  ],
+  "strings": {
+    "en": {
+      "text.0": "Amount",
+      "text.1": "Date",
+      "text.2": "Food",
+      "text.3": "Home",
+      "text.4": "Transport",
+      "text.5": "Other",
+      "text.6": "Category",
+      "text.7": "Paid by",
+      "text.8": "Expense",
+      "text.9": "Expenses",
+      "text.10": "Title",
+      "text.11": "Expenses",
+      "text.12": "Total expenses",
+      "text.13": "Add an expense",
+      "text.14": "Budget",
+      "text.15": "Record expenses and their total in the household currency. Visible to adults.",
+      "text.16": "Weekly groceries",
+      "text.17": "Food"
+    },
+    "ru": {
+      "text.0": "Сумма",
+      "text.1": "Дата",
+      "text.2": "Еда",
+      "text.3": "Дом",
+      "text.4": "Транспорт",
+      "text.5": "Другое",
+      "text.6": "Категория",
+      "text.7": "Кто оплатил",
+      "text.8": "Расход",
+      "text.9": "Расходы",
+      "text.10": "Название",
+      "text.11": "Расходы",
+      "text.12": "Сумма расходов",
+      "text.13": "Добавить расход",
+      "text.14": "Бюджет",
+      "text.15": "Расходы и итог в валюте семьи. Доступно взрослым.",
+      "text.16": "Продукты на неделю",
+      "text.17": "Еда"
+    }
+  }
+}

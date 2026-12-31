@@ -1,0 +1,161 @@
+{
+  "key": "shopping",
+  "icon": "shopping-cart",
+  "tags": [
+    "everyday"
+  ],
+  "label": {
+    "en": "Shopping list",
+    "ru": "Список покупок"
+  },
+  "description": {
+    "en": "A shared list with quantities, shops and a count of items still to buy.",
+    "ru": "Общий список с количеством, магазинами и счётчиком оставшихся покупок."
+  },
+  "operations": [
+    {
+      "op": "schema.put_type",
+      "key": "item",
+      "definition": {
+        "label": "$t:text.6",
+        "plural": "$t:text.7",
+        "title_field": "title",
+        "policy": {
+          "read": "household",
+          "write": "household"
+        },
+        "fields": [
+          {
+            "key": "title",
+            "label": "$t:text.8",
+            "kind": "text",
+            "required": true
+          },
+          {
+            "key": "quantity",
+            "label": "$t:text.0",
+            "kind": "text"
+          },
+          {
+            "key": "bought",
+            "label": "$t:text.1",
+            "kind": "boolean"
+          },
+          {
+            "key": "store",
+            "label": "$t:text.5",
+            "kind": "choice",
+            "options": [
+              "$t:text.2",
+              "$t:text.3",
+              "$t:text.4"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "op": "query.save",
+      "key": "shopping_remaining",
+      "definition": {
+        "type_key": "item",
+        "where": [
+          {
+            "field": "bought",
+            "op": "ne",
+            "value": true
+          }
+        ],
+        "aggregate": "count"
+      }
+    },
+    {
+      "op": "ui.put_page",
+      "key": "shopping",
+      "definition": {
+        "title": "$t:text.12",
+        "icon": "shopping-cart",
+        "description": "$t:text.13",
+        "policy": {
+          "read": "household",
+          "write": "adults"
+        },
+        "components": [
+          {
+            "key": "items",
+            "kind": "table",
+            "title": "$t:text.9",
+            "type_key": "item"
+          },
+          {
+            "key": "remaining",
+            "kind": "metric",
+            "title": "$t:text.10",
+            "query_key": "shopping_remaining",
+            "span": "half"
+          },
+          {
+            "key": "add_item",
+            "kind": "form",
+            "title": "$t:text.11",
+            "type_key": "item",
+            "span": "half"
+          }
+        ]
+      }
+    }
+  ],
+  "samples": [
+    {
+      "op": "records.create",
+      "key": "sample_shopping",
+      "type_key": "item",
+      "data": {
+        "title": "$t:text.14",
+        "quantity": "$t:text.15",
+        "bought": false,
+        "store": "$t:text.16"
+      }
+    }
+  ],
+  "strings": {
+    "en": {
+      "text.0": "Quantity",
+      "text.1": "Bought",
+      "text.2": "Supermarket",
+      "text.3": "Market",
+      "text.4": "Other",
+      "text.5": "Store",
+      "text.6": "Item",
+      "text.7": "Items",
+      "text.8": "Title",
+      "text.9": "Shopping list",
+      "text.10": "Still to buy",
+      "text.11": "Add an item",
+      "text.12": "Shopping list",
+      "text.13": "A shared list with quantities, shops and a count of items still to buy.",
+      "text.14": "Milk",
+      "text.15": "2 litres",
+      "text.16": "Supermarket"
+    },
+    "ru": {
+      "text.0": "Количество",
+      "text.1": "Куплено",
+      "text.2": "Супермаркет",
+      "text.3": "Рынок",
+      "text.4": "Другое",
+      "text.5": "Магазин",
+      "text.6": "Товар",
+      "text.7": "Товары",
+      "text.8": "Название",
+      "text.9": "Список покупок",
+      "text.10": "Осталось купить",
+      "text.11": "Добавить товар",
+      "text.12": "Список покупок",
+      "text.13": "Общий список с количеством, магазинами и счётчиком оставшихся покупок.",
+      "text.14": "Молоко",
+      "text.15": "2 литра",
+      "text.16": "Супермаркет"
+    }
+  }
+}

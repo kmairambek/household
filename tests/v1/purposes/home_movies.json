@@ -1,0 +1,310 @@
+{
+  "purpose": "Home movies",
+  "setup": [
+    {
+      "op": "schema.put_type",
+      "key": "clip",
+      "definition": {
+        "label": "Clip",
+        "plural": "Clips",
+        "title_field": "title",
+        "fields": [
+          {
+            "key": "title",
+            "label": "Title",
+            "kind": "text",
+            "required": true
+          },
+          {
+            "key": "recorded",
+            "label": "Recorded",
+            "kind": "date"
+          },
+          {
+            "key": "place",
+            "label": "Place",
+            "kind": "text"
+          }
+        ]
+      }
+    },
+    {
+      "op": "records.create",
+      "key": "c1",
+      "type_key": "clip",
+      "data": {
+        "title": "First steps",
+        "recorded": "2020-06-01",
+        "place": "Home"
+      }
+    }
+  ],
+  "needs": [
+    {
+      "id": "timeline",
+      "want": "Count clips by year",
+      "operations": [
+        {
+          "op": "query.save",
+          "key": "q_years",
+          "definition": {
+            "type_key": "clip",
+            "aggregate": "count",
+            "group_by": {
+              "field": "recorded",
+              "bucket": "year"
+            }
+          }
+        },
+        {
+          "op": "ui.put_page",
+          "key": "movies",
+          "definition": {
+            "title": "Home movies",
+            "components": [
+              {
+                "key": "years",
+                "kind": "chart",
+                "title": "By year",
+                "query_key": "q_years",
+                "chart": {
+                  "type": "bar"
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "unlink_collections",
+      "want": "Remove a connection between two collections",
+      "operations": [
+        {
+          "op": "schema.put_type",
+          "key": "trip",
+          "definition": {
+            "label": "Trip",
+            "plural": "Trips",
+            "title_field": "title",
+            "fields": [
+              {
+                "key": "title",
+                "label": "Title",
+                "kind": "text",
+                "required": true
+              }
+            ]
+          }
+        },
+        {
+          "op": "schema.put_relation",
+          "key": "clip_trip",
+          "label": "Trip",
+          "from_type": "clip",
+          "to_type": "trip"
+        },
+        {
+          "op": "config.archive",
+          "kind": "relation",
+          "key": "clip_trip"
+        }
+      ]
+    },
+    {
+      "id": "upload_video",
+      "want": "Upload a 40 MB phone video",
+      "upload": {
+        "filename": "birthday.mp4",
+        "prefix_hex": "000000186674797069736f6d0000020069736f6d69736f32",
+        "megabytes": 40
+      },
+      "gap": {
+        "run": 5,
+        "blocked_by": "file_size"
+      }
+    },
+    {
+      "id": "short_video",
+      "want": "Upload even a 1 MB video",
+      "upload": {
+        "filename": "short.mp4",
+        "prefix_hex": "000000186674797069736f6d0000020069736f6d69736f32",
+        "megabytes": 1
+      },
+      "gap": {
+        "run": 5,
+        "blocked_by": "file_type"
+      }
+    },
+    {
+      "id": "watch",
+      "want": "Browse and play clips in the app",
+      "operations": [
+        {
+          "op": "ui.put_page",
+          "key": "movies",
+          "definition": {
+            "title": "Home movies",
+            "components": [
+              {
+                "key": "wall",
+                "kind": "gallery",
+                "title": "Clips",
+                "type_key": "clip"
+              }
+            ]
+          }
+        }
+      ],
+      "gap": {
+        "run": 5,
+        "blocked_by": "components.0.kind"
+      }
+    },
+    {
+      "id": "album",
+      "want": "Put a clip in an album",
+      "operations": [
+        {
+          "op": "schema.put_type",
+          "key": "album",
+          "definition": {
+            "label": "Album",
+            "plural": "Albums",
+            "title_field": "title",
+            "fields": [
+              {
+                "key": "title",
+                "label": "Title",
+                "kind": "text",
+                "required": true
+              }
+            ]
+          }
+        },
+        {
+          "op": "schema.put_type",
+          "key": "clip",
+          "definition": {
+            "label": "Clip",
+            "plural": "Clips",
+            "title_field": "title",
+            "fields": [
+              {
+                "key": "title",
+                "label": "Title",
+                "kind": "text",
+                "required": true
+              },
+              {
+                "key": "recorded",
+                "label": "Recorded",
+                "kind": "date"
+              },
+              {
+                "key": "place",
+                "label": "Place",
+                "kind": "text"
+              },
+              {
+                "key": "album",
+                "label": "Album",
+                "kind": "record",
+                "type_key": "album"
+              }
+            ]
+          }
+        }
+      ],
+      "gap": {
+        "run": 4,
+        "blocked_by": "fields.3.kind"
+      }
+    },
+    {
+      "id": "who_is_in_it",
+      "want": "Tag several people in one clip",
+      "operations": [
+        {
+          "op": "schema.put_type",
+          "key": "clip",
+          "definition": {
+            "label": "Clip",
+            "plural": "Clips",
+            "title_field": "title",
+            "fields": [
+              {
+                "key": "title",
+                "label": "Title",
+                "kind": "text",
+                "required": true
+              },
+              {
+                "key": "recorded",
+                "label": "Recorded",
+                "kind": "date"
+              },
+              {
+                "key": "place",
+                "label": "Place",
+                "kind": "text"
+              },
+              {
+                "key": "people",
+                "label": "People",
+                "kind": "tags"
+              }
+            ]
+          }
+        }
+      ],
+      "gap": {
+        "run": 4,
+        "blocked_by": "fields.3.kind"
+      }
+    },
+    {
+      "id": "stored_elsewhere",
+      "want": "Point to a video kept on a home server or another site",
+      "operations": [
+        {
+          "op": "schema.put_type",
+          "key": "clip",
+          "definition": {
+            "label": "Clip",
+            "plural": "Clips",
+            "title_field": "title",
+            "fields": [
+              {
+                "key": "title",
+                "label": "Title",
+                "kind": "text",
+                "required": true
+              },
+              {
+                "key": "recorded",
+                "label": "Recorded",
+                "kind": "date"
+              },
+              {
+                "key": "place",
+                "label": "Place",
+                "kind": "text"
+              },
+              {
+                "key": "address",
+                "label": "Address",
+                "kind": "link"
+              }
+            ]
+          }
+        }
+      ],
+      "gap": {
+        "run": 4,
+        "blocked_by": "fields.3.kind"
+      }
+    }
+  ]
+}

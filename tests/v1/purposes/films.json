@@ -1,0 +1,426 @@
+{
+  "purpose": "Films",
+  "setup": [
+    {
+      "op": "schema.put_type",
+      "key": "film",
+      "definition": {
+        "label": "Film",
+        "plural": "Films",
+        "title_field": "title",
+        "fields": [
+          {
+            "key": "title",
+            "label": "Title",
+            "kind": "text",
+            "required": true
+          },
+          {
+            "key": "year",
+            "label": "Year",
+            "kind": "number"
+          },
+          {
+            "key": "watched",
+            "label": "Watched",
+            "kind": "boolean"
+          },
+          {
+            "key": "seen_on",
+            "label": "Seen on",
+            "kind": "date"
+          }
+        ]
+      }
+    },
+    {
+      "op": "records.create",
+      "key": "f1",
+      "type_key": "film",
+      "data": {
+        "title": "Totoro",
+        "year": 1988,
+        "watched": true,
+        "seen_on": "2026-01-02"
+      }
+    }
+  ],
+  "needs": [
+    {
+      "id": "to_watch",
+      "want": "List what we have not watched yet",
+      "operations": [
+        {
+          "op": "query.save",
+          "key": "q_todo",
+          "definition": {
+            "type_key": "film",
+            "where": [
+              {
+                "field": "watched",
+                "op": "ne",
+                "value": true
+              }
+            ],
+            "order_by": "title"
+          }
+        },
+        {
+          "op": "ui.put_page",
+          "key": "films",
+          "definition": {
+            "title": "Films",
+            "components": [
+              {
+                "key": "todo",
+                "kind": "list",
+                "title": "To watch",
+                "query_key": "q_todo"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "per_year",
+      "want": "Chart how many films we saw each month",
+      "operations": [
+        {
+          "op": "query.save",
+          "key": "q_seen",
+          "definition": {
+            "type_key": "film",
+            "aggregate": "count",
+            "group_by": {
+              "field": "seen_on",
+              "bucket": "month"
+            }
+          }
+        },
+        {
+          "op": "ui.put_page",
+          "key": "films",
+          "definition": {
+            "title": "Films",
+            "components": [
+              {
+                "key": "seen",
+                "kind": "chart",
+                "title": "Seen",
+                "query_key": "q_seen",
+                "chart": {
+                  "type": "bar"
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "page_icon",
+      "want": "Tell pages apart in the menu by their icon",
+      "operations": [
+        {
+          "op": "ui.put_page",
+          "key": "films",
+          "definition": {
+            "title": "Films",
+            "components": [],
+            "icon": "film"
+          }
+        }
+      ]
+    },
+    {
+      "id": "unlink_collections",
+      "want": "Remove a connection between two collections",
+      "operations": [
+        {
+          "op": "schema.put_type",
+          "key": "director",
+          "definition": {
+            "label": "Director",
+            "plural": "Directors",
+            "title_field": "title",
+            "fields": [
+              {
+                "key": "title",
+                "label": "Title",
+                "kind": "text",
+                "required": true
+              }
+            ]
+          }
+        },
+        {
+          "op": "schema.put_relation",
+          "key": "film_director",
+          "label": "Director",
+          "from_type": "film",
+          "to_type": "director"
+        },
+        {
+          "op": "config.archive",
+          "kind": "relation",
+          "key": "film_director"
+        }
+      ]
+    },
+    {
+      "id": "genres",
+      "want": "Give a film several genres",
+      "operations": [
+        {
+          "op": "schema.put_type",
+          "key": "film",
+          "definition": {
+            "label": "Film",
+            "plural": "Films",
+            "title_field": "title",
+            "fields": [
+              {
+                "key": "title",
+                "label": "Title",
+                "kind": "text",
+                "required": true
+              },
+              {
+                "key": "year",
+                "label": "Year",
+                "kind": "number"
+              },
+              {
+                "key": "watched",
+                "label": "Watched",
+                "kind": "boolean"
+              },
+              {
+                "key": "seen_on",
+                "label": "Seen on",
+                "kind": "date"
+              },
+              {
+                "key": "genres",
+                "label": "Genres",
+                "kind": "tags"
+              }
+            ]
+          }
+        }
+      ],
+      "gap": {
+        "run": 4,
+        "blocked_by": "fields.4.kind"
+      }
+    },
+    {
+      "id": "rating",
+      "want": "Rate from 1 to 5 and nothing else",
+      "operations": [
+        {
+          "op": "schema.put_type",
+          "key": "film",
+          "definition": {
+            "label": "Film",
+            "plural": "Films",
+            "title_field": "title",
+            "fields": [
+              {
+                "key": "title",
+                "label": "Title",
+                "kind": "text",
+                "required": true
+              },
+              {
+                "key": "year",
+                "label": "Year",
+                "kind": "number"
+              },
+              {
+                "key": "watched",
+                "label": "Watched",
+                "kind": "boolean"
+              },
+              {
+                "key": "seen_on",
+                "label": "Seen on",
+                "kind": "date"
+              },
+              {
+                "key": "rating",
+                "label": "Rating",
+                "kind": "number",
+                "min": 1,
+                "max": 5
+              }
+            ]
+          }
+        }
+      ],
+      "gap": {
+        "run": 4,
+        "blocked_by": "fields.4.min"
+      }
+    },
+    {
+      "id": "trailer",
+      "want": "Open a trailer from a link",
+      "operations": [
+        {
+          "op": "schema.put_type",
+          "key": "film",
+          "definition": {
+            "label": "Film",
+            "plural": "Films",
+            "title_field": "title",
+            "fields": [
+              {
+                "key": "title",
+                "label": "Title",
+                "kind": "text",
+                "required": true
+              },
+              {
+                "key": "year",
+                "label": "Year",
+                "kind": "number"
+              },
+              {
+                "key": "watched",
+                "label": "Watched",
+                "kind": "boolean"
+              },
+              {
+                "key": "seen_on",
+                "label": "Seen on",
+                "kind": "date"
+              },
+              {
+                "key": "trailer",
+                "label": "Trailer",
+                "kind": "link"
+              }
+            ]
+          }
+        }
+      ],
+      "gap": {
+        "run": 4,
+        "blocked_by": "fields.4.kind"
+      }
+    },
+    {
+      "id": "poster_wall",
+      "want": "Browse films as a wall of posters",
+      "operations": [
+        {
+          "op": "ui.put_page",
+          "key": "films",
+          "definition": {
+            "title": "Films",
+            "components": [
+              {
+                "key": "wall",
+                "kind": "gallery",
+                "title": "Posters",
+                "type_key": "film"
+              }
+            ]
+          }
+        }
+      ],
+      "gap": {
+        "run": 5,
+        "blocked_by": "components.0.kind"
+      }
+    },
+    {
+      "id": "past_first_page",
+      "want": "Page through more than 200 films",
+      "query": {
+        "type_key": "film",
+        "limit": 100,
+        "offset": 200
+      },
+      "gap": {
+        "run": 9,
+        "blocked_by": "offset"
+      }
+    },
+    {
+      "id": "save_together",
+      "want": "Mark a film as watched while someone else adds one",
+      "meanwhile": [
+        {
+          "op": "records.create",
+          "key": "f2",
+          "type_key": "film",
+          "data": {
+            "title": "Ponyo"
+          }
+        }
+      ],
+      "operations": [
+        {
+          "op": "records.update",
+          "key": "f1",
+          "data": {
+            "watched": false
+          }
+        }
+      ]
+    },
+    {
+      "id": "my_view",
+      "want": "A child sees the shared page their own way: only films we have not watched, no form",
+      "before": [
+        {
+          "op": "ui.put_page",
+          "key": "films",
+          "definition": {
+            "title": "Films",
+            "components": [
+              {
+                "key": "all",
+                "kind": "table",
+                "title": "Films",
+                "type_key": "film"
+              },
+              {
+                "key": "add",
+                "kind": "form",
+                "title": "Add a film",
+                "type_key": "film"
+              }
+            ]
+          }
+        }
+      ],
+      "as": "member",
+      "operations": [
+        {
+          "op": "ui.arrange_page",
+          "key": "films",
+          "components": [
+            {
+              "key": "add",
+              "hidden": true
+            },
+            {
+              "key": "all",
+              "where": [
+                {
+                  "field": "watched",
+                  "op": "ne",
+                  "value": true
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

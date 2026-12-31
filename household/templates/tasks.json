@@ -1,0 +1,187 @@
+{
+  "key": "tasks",
+  "icon": "check-square",
+  "tags": [
+    "everyday"
+  ],
+  "label": {
+    "en": "Tasks and chores",
+    "ru": "Задачи и дела"
+  },
+  "description": {
+    "en": "Shared tasks, due dates and a Monday review.",
+    "ru": "Общие задачи, сроки и обзор дел по понедельникам."
+  },
+  "operations": [
+    {
+      "op": "schema.put_type",
+      "key": "task",
+      "definition": {
+        "label": "$t:text.8",
+        "plural": "$t:text.9",
+        "title_field": "title",
+        "policy": {
+          "read": "household",
+          "write": "household"
+        },
+        "fields": [
+          {
+            "key": "title",
+            "label": "$t:text.10",
+            "kind": "text",
+            "required": true
+          },
+          {
+            "key": "done",
+            "label": "$t:text.0",
+            "kind": "boolean"
+          },
+          {
+            "key": "due",
+            "label": "$t:text.1",
+            "kind": "date"
+          },
+          {
+            "key": "assigned",
+            "label": "$t:text.2",
+            "kind": "text"
+          },
+          {
+            "key": "room",
+            "label": "$t:text.7",
+            "kind": "choice",
+            "options": [
+              "$t:text.3",
+              "$t:text.4",
+              "$t:text.5",
+              "$t:text.6"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "op": "ui.put_page",
+      "key": "tasks",
+      "definition": {
+        "title": "$t:text.14",
+        "icon": "check-square",
+        "description": "$t:text.15",
+        "policy": {
+          "read": "household",
+          "write": "adults"
+        },
+        "components": [
+          {
+            "key": "tasks",
+            "kind": "table",
+            "title": "$t:text.11",
+            "type_key": "task"
+          },
+          {
+            "key": "agenda",
+            "kind": "agenda",
+            "title": "$t:text.12",
+            "type_key": "task",
+            "fields": [
+              "due",
+              "title",
+              "done"
+            ]
+          },
+          {
+            "key": "add_task",
+            "kind": "form",
+            "title": "$t:text.13",
+            "type_key": "task"
+          }
+        ]
+      }
+    },
+    {
+      "op": "workflow.put",
+      "key": "task_due",
+      "definition": {
+        "label": "$t:text.16",
+        "type_key": "task",
+        "recipients": "household",
+        "days_before": 1,
+        "date_field": "due"
+      }
+    },
+    {
+      "op": "workflow.put",
+      "key": "task_rota",
+      "definition": {
+        "label": "$t:text.17",
+        "type_key": "task",
+        "recipients": "household",
+        "days_before": 0,
+        "schedule": "weekly",
+        "weekdays": [
+          0
+        ]
+      }
+    }
+  ],
+  "samples": [
+    {
+      "op": "records.create",
+      "key": "sample_task",
+      "type_key": "task",
+      "data": {
+        "title": "$t:text.18",
+        "done": false,
+        "due": "$date:today+1",
+        "assigned": "",
+        "room": "$t:text.19"
+      }
+    }
+  ],
+  "strings": {
+    "en": {
+      "text.0": "Done",
+      "text.1": "Due date",
+      "text.2": "Assigned to",
+      "text.3": "Kitchen",
+      "text.4": "Living room",
+      "text.5": "Bedroom",
+      "text.6": "Other",
+      "text.7": "Room",
+      "text.8": "Task",
+      "text.9": "Tasks",
+      "text.10": "Title",
+      "text.11": "Tasks",
+      "text.12": "Next 30 days",
+      "text.13": "Add a task",
+      "text.14": "Tasks and chores",
+      "text.15": "Shared tasks, due dates and a Monday review.",
+      "text.16": "Task due",
+      "text.17": "Monday task review",
+      "text.18": "Water the plants",
+      "text.19": "Living room"
+    },
+    "ru": {
+      "text.0": "Готово",
+      "text.1": "Срок",
+      "text.2": "Кто выполняет",
+      "text.3": "Кухня",
+      "text.4": "Гостиная",
+      "text.5": "Спальня",
+      "text.6": "Другое",
+      "text.7": "Комната",
+      "text.8": "Задача",
+      "text.9": "Задачи",
+      "text.10": "Название",
+      "text.11": "Задачи",
+      "text.12": "Ближайшие 30 дней",
+      "text.13": "Добавить задачу",
+      "text.14": "Задачи и дела",
+      "text.15": "Общие задачи, сроки и обзор дел по понедельникам.",
+      "text.16": "Срок задачи",
+      "text.17": "Обзор задач в понедельник",
+      "text.18": "Полить растения",
+      "text.19": "Гостиная"
+    }
+  }
+}

@@ -1,0 +1,55 @@
+name: Verify household
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_call:
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: household
+          POSTGRES_PASSWORD: ci-only-password
+          POSTGRES_DB: household
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U household -d household"
+          --health-interval 5s --health-timeout 3s --health-retries 20
+    env:
+      DATABASE_URL: postgresql://household:ci-only-password@127.0.0.1:5432/household
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.8.22"
+          python-version: "3.13"
+      - run: uv sync --frozen
+      - run: uv run ruff check . && uv run ruff format --check .
+      - run: uv run pytest -q
+      - run: uv run python manage.py makemigrations --check --dry-run --settings=config.testing
+      - run: uv run pip-audit --skip-editable
+      - name: Production Django checks
+        env:
+          DJANGO_DEBUG: 'false'
+          DJANGO_SECRET_KEY: ci-only-secret-0123456789abcdefghijklmnopqrstuvwxyz0123456789
+          DJANGO_ALLOWED_HOSTS: household.example.com,localhost,127.0.0.1
+          CSRF_TRUSTED_ORIGINS: https://household.example.com
+          WEBAUTHN_RP_ID: household.example.com
+          WEBAUTHN_ORIGINS: https://household.example.com
+          SITE_ADDRESS: household.example.com
+          TELEGRAM_MODE: webhook
+          TELEGRAM_BOT_TOKEN: 123456789:TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT
+          TELEGRAM_BOT_USERNAME: household_fixture_bot
+          TELEGRAM_WEBHOOK_SECRET: ci-only-webhook-secret-0123456789abcdefghijklmnopqrstuvwxyz
+        run: uv run python manage.py check --deploy --fail-level WARNING
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci && npm test && npm run lint && npm run i18n:check && npm run typecheck && npm run format:check && npm run build && npm audit --audit-level=high
+        working-directory: frontend
+      - run: docker build --target backend -t household-backend . && docker build --target web -t household-web . && docker build --target speech -t household-speech . && docker build --target backup -t household-backup .

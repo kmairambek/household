@@ -1,0 +1,251 @@
+name: ai-household
+
+x-logging: &logging
+  driver: json-file
+  options: {max-size: "10m", max-file: "5"}
+
+x-backend: &backend
+  image: ${HOUSEHOLD_IMAGE_PREFIX:-ai-household}-backend:${HOUSEHOLD_VERSION:-local}
+  build:
+    context: .
+    target: backend
+  init: true
+  mem_limit: 1g
+  cpus: 2
+  pids_limit: 256
+  stop_grace_period: 30s
+  logging: *logging
+  restart: unless-stopped
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  environment: &environment
+    DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?Generate .env with scripts/configure.py}
+    HOUSEHOLD_VERSION: ${HOUSEHOLD_VERSION:-local}
+    HOUSEHOLD_AUTO_MIGRATE: ${HOUSEHOLD_AUTO_MIGRATE:-true}
+    SENTRY_DSN: ${SENTRY_DSN:-}
+    SENTRY_ENVIRONMENT: ${SENTRY_ENVIRONMENT:-production}
+    METRICS_ALLOWED_CIDRS: ${METRICS_ALLOWED_CIDRS:-172.30.88.0/24,127.0.0.0/8,::1/128}
+    SITE_ADDRESS: ${SITE_ADDRESS:-localhost}
+    TELEGRAM_MODE: ${TELEGRAM_MODE:-off}
+    TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+    TELEGRAM_BOT_USERNAME: ${TELEGRAM_BOT_USERNAME:-}
+    TELEGRAM_APP_NAME: ${TELEGRAM_APP_NAME:-}
+    TELEGRAM_WEBHOOK_SECRET: ${TELEGRAM_WEBHOOK_SECRET:-}
+    TELEGRAM_INITDATA_MAX_AGE: ${TELEGRAM_INITDATA_MAX_AGE:-600}
+    TELEGRAM_FRAME_ANCESTORS: ${TELEGRAM_FRAME_ANCESTORS:-https://web.telegram.org https://webk.telegram.org https://webz.telegram.org}
+    DJANGO_DEBUG: ${DJANGO_DEBUG:-false}
+    DJANGO_ALLOWED_HOSTS: ${DJANGO_ALLOWED_HOSTS:-localhost,127.0.0.1}
+    CSRF_TRUSTED_ORIGINS: ${CSRF_TRUSTED_ORIGINS:-https://localhost}
+    DATABASE_URL: postgresql://household_app:${APP_DB_PASSWORD:?Set APP_DB_PASSWORD}@db:5432/household
+    HOUSEHOLD_REGISTRATION: ${HOUSEHOLD_REGISTRATION:-false}
+    AI_PROVIDER: ${AI_PROVIDER:-disabled}
+    AI_BASE_URL: ${AI_BASE_URL:-http://host.docker.internal:11434/v1}
+    AI_MODEL: ${AI_MODEL:-}
+    AI_API_KEY: ${AI_API_KEY:-}
+    AI_ALLOW_CLOUD: ${AI_ALLOW_CLOUD:-false}
+    AI_LOCAL_BASE_URL: ${AI_LOCAL_BASE_URL:-http://host.docker.internal:11434/v1}
+    AI_LOCAL_REMOTE_ORIGIN: ${AI_LOCAL_REMOTE_ORIGIN:-}
+    AI_LOCAL_API_KEY: ${AI_LOCAL_API_KEY:-}
+    AI_CLOUD_BASE_URL: ${AI_CLOUD_BASE_URL:-}
+    AI_LOCAL_MODELS: ${AI_LOCAL_MODELS-qwen3:4b,qwen3:8b}
+    AI_CLOUD_MODELS: ${AI_CLOUD_MODELS:-}
+    HOUSEHOLD_ALLOW_SIMULATOR: ${HOUSEHOLD_ALLOW_SIMULATOR:-false}
+    WEBHOOK_ALLOWED_URLS: ${WEBHOOK_ALLOWED_URLS:-}
+    SPEECH_BASE_URL: ${SPEECH_BASE_URL:-}
+    SPEECH_MODEL: ${SPEECH_MODEL:-base}
+    SPEECH_LANGUAGE_HINT: ${SPEECH_LANGUAGE_HINT:-auto}
+    HOUSEHOLD_LOCALES: ${HOUSEHOLD_LOCALES:-en,ru}
+    HOUSEHOLD_DEFAULT_LOCALE: ${HOUSEHOLD_DEFAULT_LOCALE:-en}
+    HOUSEHOLD_DEFAULT_TIMEZONE: ${HOUSEHOLD_DEFAULT_TIMEZONE:-UTC}
+    HOUSEHOLD_DEFAULT_CURRENCY: ${HOUSEHOLD_DEFAULT_CURRENCY:-USD}
+    TRUSTED_PROXY_CIDRS: ${TRUSTED_PROXY_CIDRS:-172.30.88.0/24}
+    WEBAUTHN_ENABLED: ${WEBAUTHN_ENABLED:-true}
+    WEBAUTHN_RP_ID: ${WEBAUTHN_RP_ID:-localhost}
+    WEBAUTHN_ORIGINS: ${WEBAUTHN_ORIGINS:-http://localhost:8088}
+    ATTACHMENTS_ENABLED: ${ATTACHMENTS_ENABLED:-false}
+    ATTACHMENT_ROOT: /var/lib/household/objects
+    CLAMAV_HOST: clamav
+    CLAMAV_PORT: 3310
+  depends_on:
+    db: {condition: service_healthy}
+    migrate: {condition: service_completed_successfully}
+
+services:
+  db:
+    image: postgres:17-alpine
+    mem_limit: 1g
+    cpus: 2
+    pids_limit: 256
+    logging: *logging
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: household
+      POSTGRES_DB: household
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?Set APP_DB_PASSWORD}
+    volumes:
+      - postgres:/var/lib/postgresql/data
+      - ./deploy/init-db.sh:/docker-entrypoint-initdb.d/10-household.sh:ro
+    healthcheck:
+      test: [CMD-SHELL, pg_isready -U household -d household]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+  migrate:
+    <<: *backend
+    restart: "no"
+    environment:
+      <<: *environment
+      DATABASE_URL: postgresql://household:${POSTGRES_PASSWORD}@db:5432/household
+      TELEGRAM_MODE: "off"
+      TELEGRAM_BOT_TOKEN: ""
+      AI_API_KEY: ""
+      AI_LOCAL_API_KEY: ""
+    command: [python, /app/deploy/migrate.py]
+    depends_on:
+      db: {condition: service_healthy}
+  api:
+    <<: *backend
+    volumes: [file_objects:/var/lib/household/objects]
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen(urllib.request.Request('http://127.0.0.1:8000/api/health', headers={'X-Forwarded-Proto':'https'}),timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    extra_hosts: ["host.docker.internal:host-gateway"]
+  worker:
+    <<: *backend
+    command: [python, manage.py, run_worker]
+    volumes: [file_objects:/var/lib/household/objects]
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    healthcheck:
+      test: [CMD, python, -c, "import os,time; assert time.time()-os.stat('/tmp/worker-heartbeat').st_mtime < 210"]
+      interval: 30s
+      timeout: 5s
+      start_period: 60s
+      retries: 3
+  web:
+    image: ${HOUSEHOLD_IMAGE_PREFIX:-ai-household}-web:${HOUSEHOLD_VERSION:-local}
+    mem_limit: 256m
+    cpus: 1
+    pids_limit: 128
+    logging: *logging
+    build: {context: ., target: web}
+    restart: unless-stopped
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:-localhost}
+      TELEGRAM_FRAME_ANCESTORS: ${TELEGRAM_FRAME_ANCESTORS:-https://web.telegram.org https://webk.telegram.org https://webz.telegram.org}
+    ports:
+      - "${BIND_ADDRESS:-127.0.0.1}:${HTTP_PORT:-8088}:80"
+      - "${BIND_ADDRESS:-127.0.0.1}:${HTTPS_PORT:-8448}:443"
+    volumes: [caddy_data:/data, caddy_config:/config]
+    depends_on:
+      api: {condition: service_healthy}
+  webhook-receiver:
+    mem_limit: 128m
+    cpus: 0.5
+    pids_limit: 64
+    logging: *logging
+    profiles: [local]
+    build: {context: ., target: webhook-receiver}
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    environment:
+      WEBHOOK_RECEIVER_SECRET: ${WEBHOOK_RECEIVER_SECRET:-}
+    ports: ["127.0.0.1:8099:8090"]
+    volumes: [receiver_data:/data]
+  speech:
+    image: ${HOUSEHOLD_IMAGE_PREFIX:-ai-household}-speech:${HOUSEHOLD_VERSION:-local}
+    logging: *logging
+    profiles: [local, voice]
+    build: {context: ., target: speech}
+    init: true
+    restart: unless-stopped
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 1500m
+    cpus: 2
+    pids_limit: 128
+    environment:
+      SPEECH_MODEL: ${SPEECH_MODEL:-base}
+      SPEECH_LANGUAGE_HINT: ${SPEECH_LANGUAGE_HINT:-auto}
+    volumes: [speech_models:/models]
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8091/health',timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      start_period: 180s
+      retries: 12
+
+  clamav:
+    logging: *logging
+    profiles: [local, attachments]
+    # Upstream publishes this official image for amd64; Docker Desktop emulates it on Apple Silicon.
+    image: clamav/clamav@sha256:f0954d679017eb6d48221e2b2be3ac5457bf278a844f39b672376f55a085f591
+    platform: linux/amd64
+    restart: unless-stopped
+    mem_limit: 3g
+    cpus: 2
+    pids_limit: 128
+    environment:
+      CLAMAV_NO_MILTERD: "true"
+    volumes: [clamav_signatures:/var/lib/clamav]
+    healthcheck:
+      test: [CMD, clamdcheck.sh]
+      interval: 20s
+      timeout: 10s
+      start_period: 240s
+      retries: 15
+
+  backup:
+    profiles: [production]
+    image: ${HOUSEHOLD_IMAGE_PREFIX:-ai-household}-backup:${HOUSEHOLD_VERSION:-local}
+    build: {context: ., target: backup}
+    restart: unless-stopped
+    init: true
+    mem_limit: 256m
+    cpus: 1
+    pids_limit: 64
+    logging: *logging
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    environment:
+      PGHOST: db
+      PGUSER: household
+      PGDATABASE: household
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      BACKUP_RESTIC_REPOSITORY: ${BACKUP_RESTIC_REPOSITORY:-}
+      BACKUP_RESTIC_PASSWORD: ${BACKUP_RESTIC_PASSWORD:-}
+      HOUSEHOLD_VERSION: ${HOUSEHOLD_VERSION:-local}
+    volumes: [backups:/backups, "file_objects:/objects:ro"]
+    depends_on:
+      db: {condition: service_healthy}
+    healthcheck:
+      test: [CMD, python3, -c, "import os,time; assert time.time()-os.stat('/backups/last-success').st_mtime < 90000"]
+      interval: 5m
+      timeout: 5s
+      start_period: 10m
+      retries: 2
+
+networks:
+  default:
+    ipam:
+      config: [{subnet: "${HOUSEHOLD_NETWORK_SUBNET:-172.30.88.0/24}"}]
+
+volumes:
+  backups:
+  file_objects:
+  clamav_signatures:
+  postgres:
+  caddy_data:
+  caddy_config:
+  receiver_data:
+  speech_models:

@@ -1,0 +1,139 @@
+{
+  "key": "documents",
+  "icon": "files",
+  "tags": [
+    "planning"
+  ],
+  "label": {
+    "en": "Documents and warranties",
+    "ru": "Документы и гарантии"
+  },
+  "description": {
+    "en": "Keep dates and attach scanned files from each record. Adult access; expiry reminders start 30 days ahead.",
+    "ru": "Храните даты и прикрепляйте сканы к записям. Доступ взрослым; напоминания за 30 дней."
+  },
+  "operations": [
+    {
+      "op": "schema.put_type",
+      "key": "document",
+      "definition": {
+        "label": "$t:text.5",
+        "plural": "$t:text.6",
+        "title_field": "title",
+        "policy": {
+          "read": "adults",
+          "write": "adults"
+        },
+        "fields": [
+          {
+            "key": "title",
+            "label": "$t:text.7",
+            "kind": "text",
+            "required": true
+          },
+          {
+            "key": "kind",
+            "label": "$t:text.3",
+            "kind": "choice",
+            "options": [
+              "$t:text.0",
+              "$t:text.1",
+              "$t:text.2"
+            ]
+          },
+          {
+            "key": "expires",
+            "label": "$t:text.4",
+            "kind": "date"
+          }
+        ]
+      }
+    },
+    {
+      "op": "ui.put_page",
+      "key": "documents",
+      "definition": {
+        "title": "$t:text.10",
+        "icon": "files",
+        "description": "$t:text.11",
+        "policy": {
+          "read": "adults",
+          "write": "adults"
+        },
+        "components": [
+          {
+            "key": "documents",
+            "kind": "table",
+            "title": "$t:text.8",
+            "type_key": "document"
+          },
+          {
+            "key": "add_document",
+            "kind": "form",
+            "title": "$t:text.9",
+            "type_key": "document"
+          }
+        ]
+      }
+    },
+    {
+      "op": "workflow.put",
+      "key": "document_expiry",
+      "definition": {
+        "label": "$t:text.12",
+        "type_key": "document",
+        "recipients": "adults",
+        "days_before": 30,
+        "date_field": "expires"
+      }
+    }
+  ],
+  "samples": [
+    {
+      "op": "records.create",
+      "key": "sample_document",
+      "type_key": "document",
+      "data": {
+        "title": "$t:text.13",
+        "kind": "$t:text.14",
+        "expires": "$date:today+30"
+      }
+    }
+  ],
+  "strings": {
+    "en": {
+      "text.0": "Warranty",
+      "text.1": "Insurance",
+      "text.2": "Other",
+      "text.3": "Kind",
+      "text.4": "Expiry date",
+      "text.5": "Document",
+      "text.6": "Documents",
+      "text.7": "Title",
+      "text.8": "Documents",
+      "text.9": "Add a document",
+      "text.10": "Documents and warranties",
+      "text.11": "Keep dates and attach scanned files from each record. Adult access; expiry reminders start 30 days ahead.",
+      "text.12": "Document expiry",
+      "text.13": "Washing machine warranty",
+      "text.14": "Warranty"
+    },
+    "ru": {
+      "text.0": "Гарантия",
+      "text.1": "Страховка",
+      "text.2": "Другое",
+      "text.3": "Вид",
+      "text.4": "Срок действия",
+      "text.5": "Документ",
+      "text.6": "Документы",
+      "text.7": "Название",
+      "text.8": "Документы",
+      "text.9": "Добавить документ",
+      "text.10": "Документы и гарантии",
+      "text.11": "Храните даты и прикрепляйте сканы к записям. Доступ взрослым; напоминания за 30 дней.",
+      "text.12": "Срок действия документа",
+      "text.13": "Гарантия на стиральную машину",
+      "text.14": "Гарантия"
+    }
+  }
+}

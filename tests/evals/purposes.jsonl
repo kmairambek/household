@@ -1,0 +1,8 @@
+{"id": 1, "locale": "en", "page": "home", "request": "Track films we want to watch: title, year, whether we watched it, and the date we saw it.", "kinds": ["text", "number", "boolean", "date"]}
+{"id": 2, "locale": "ru", "request": "Заведи журнал прививок: название, дата прививки и дата следующей дозы.", "kinds": ["text", "date", "date"]}
+{"id": 3, "locale": "en", "page": "home", "request": "I need a place for our documents with a name, a type (passport, contract, insurance) and an expiry date.", "kinds": ["text", "choice", "date"]}
+{"id": 4, "locale": "ru", "request": "Хочу вести каталог домашних видео: название, дата съёмки, место и описание.", "kinds": ["text", "text", "text", "date"]}
+{"id": 5, "locale": "en", "page": "home", "request": "Set up a budget where each entry has a title, an amount, a category and a date.", "kinds": ["text", "money", "date"]}
+{"id": 6, "locale": "ru", "request": "Мне нужен дневник здоровья: название записи, дата и время, температура, самочувствие.", "kinds": ["text", "datetime", "number"]}
+{"id": 7, "locale": "en", "page": "home", "request": "Help me look after our house plants: name, room and the date each was last watered.", "kinds": ["text", "text", "date"]}
+{"id": 8, "locale": "ru", "request": "Создай журнал занятий музыкой: ребёнок, инструмент, длительность в минутах и дата.", "kinds": ["text", "text", "number", "date"]}

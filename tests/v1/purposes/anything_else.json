@@ -1,0 +1,379 @@
+{
+  "purpose": "Anything else (house plants: a purpose nobody planned for)",
+  "setup": [
+    {
+      "op": "schema.put_type",
+      "key": "plant",
+      "definition": {
+        "label": "Plant",
+        "plural": "Plants",
+        "title_field": "title",
+        "fields": [
+          {
+            "key": "title",
+            "label": "Title",
+            "kind": "text",
+            "required": true
+          },
+          {
+            "key": "watered",
+            "label": "Watered",
+            "kind": "date"
+          },
+          {
+            "key": "room",
+            "label": "Room",
+            "kind": "text"
+          }
+        ]
+      }
+    },
+    {
+      "op": "records.create",
+      "key": "p1",
+      "type_key": "plant",
+      "data": {
+        "title": "Fern",
+        "watered": "2026-01-01",
+        "room": "Kitchen"
+      }
+    }
+  ],
+  "needs": [
+    {
+      "id": "own_page",
+      "want": "Build a page for it with a table and an entry form",
+      "operations": [
+        {
+          "op": "ui.put_page",
+          "key": "plants",
+          "definition": {
+            "title": "Plants",
+            "components": [
+              {
+                "key": "all",
+                "kind": "table",
+                "title": "Plants",
+                "type_key": "plant"
+              },
+              {
+                "key": "add",
+                "kind": "form",
+                "title": "Add a plant",
+                "type_key": "plant"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "edit_page",
+      "want": "Rearrange that page without the assistant",
+      "screen": "ui.put_page"
+    },
+    {
+      "id": "create_collection",
+      "want": "Create a collection and its fields without the assistant",
+      "screen": "schema.put_type"
+    },
+    {
+      "id": "create_reminder",
+      "want": "Create a reminder without the assistant",
+      "screen": "workflow.put"
+    },
+    {
+      "id": "restore_record",
+      "want": "Bring back an archived entry later, not only by undoing the last change",
+      "screen": "records.restore"
+    },
+    {
+      "id": "remove_page",
+      "want": "Remove a page and its reminder, then bring them back",
+      "operations": [
+        {
+          "op": "query.save",
+          "key": "q_plants",
+          "definition": {
+            "type_key": "plant",
+            "order_by": "watered"
+          }
+        },
+        {
+          "op": "ui.put_page",
+          "key": "plants",
+          "definition": {
+            "title": "Plants",
+            "components": [
+              {
+                "key": "all",
+                "kind": "list",
+                "title": "Plants",
+                "query_key": "q_plants"
+              }
+            ]
+          }
+        },
+        {
+          "op": "workflow.put",
+          "key": "water",
+          "definition": {
+            "label": "Water",
+            "type_key": "plant",
+            "schedule": "weekly",
+            "weekdays": [
+              0
+            ]
+          }
+        },
+        {
+          "op": "config.archive",
+          "kind": "page",
+          "key": "plants"
+        },
+        {
+          "op": "config.archive",
+          "kind": "query",
+          "key": "q_plants"
+        },
+        {
+          "op": "config.archive",
+          "kind": "workflow",
+          "key": "water"
+        },
+        {
+          "op": "config.archive",
+          "kind": "type",
+          "key": "plant"
+        },
+        {
+          "op": "config.restore",
+          "kind": "type",
+          "key": "plant"
+        },
+        {
+          "op": "config.restore",
+          "kind": "query",
+          "key": "q_plants"
+        },
+        {
+          "op": "config.restore",
+          "kind": "page",
+          "key": "plants"
+        },
+        {
+          "op": "config.restore",
+          "kind": "workflow",
+          "key": "water"
+        }
+      ]
+    },
+    {
+      "id": "remove_on_screen",
+      "want": "Remove and bring back a collection or page without the assistant",
+      "screen": "config.archive"
+    },
+    {
+      "id": "new_page_on_screen",
+      "want": "Create a new page and choose who sees it, without the assistant",
+      "screen": "new_page"
+    },
+    {
+      "id": "page_icon",
+      "want": "Give the page its own icon in the menu",
+      "operations": [
+        {
+          "op": "ui.put_page",
+          "key": "plants",
+          "definition": {
+            "title": "Plants",
+            "components": [],
+            "icon": "leaf"
+          }
+        }
+      ]
+    },
+    {
+      "id": "stop_asking",
+      "want": "Stop asking for a field without losing what is saved in it",
+      "operations": [
+        {
+          "op": "schema.put_type",
+          "key": "plant",
+          "definition": {
+            "label": "Plant",
+            "plural": "Plants",
+            "title_field": "title",
+            "fields": [
+              {
+                "key": "title",
+                "label": "Title",
+                "kind": "text",
+                "required": true
+              },
+              {
+                "key": "watered",
+                "label": "Watered",
+                "kind": "date"
+              },
+              {
+                "key": "room",
+                "label": "Room",
+                "kind": "text",
+                "hidden": true
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "whose_turn",
+      "want": "Choose the family member whose turn it is",
+      "operations": [
+        {
+          "op": "schema.put_type",
+          "key": "plant",
+          "definition": {
+            "label": "Plant",
+            "plural": "Plants",
+            "title_field": "title",
+            "fields": [
+              {
+                "key": "title",
+                "label": "Title",
+                "kind": "text",
+                "required": true
+              },
+              {
+                "key": "watered",
+                "label": "Watered",
+                "kind": "date"
+              },
+              {
+                "key": "room",
+                "label": "Room",
+                "kind": "text"
+              },
+              {
+                "key": "turn",
+                "label": "Whose turn",
+                "kind": "member"
+              }
+            ]
+          }
+        }
+      ],
+      "gap": {
+        "run": 4,
+        "blocked_by": "fields.3.kind"
+      }
+    },
+    {
+      "id": "every_three_days",
+      "want": "Be reminded every 3 days",
+      "operations": [
+        {
+          "op": "workflow.put",
+          "key": "water",
+          "definition": {
+            "label": "Water",
+            "type_key": "plant",
+            "date_field": "watered",
+            "schedule": "every",
+            "every": {
+              "count": 3,
+              "unit": "day"
+            }
+          }
+        }
+      ],
+      "gap": {
+        "run": 6,
+        "blocked_by": "definition.schedule"
+      }
+    },
+    {
+      "id": "share_setup",
+      "want": "Save our setup as a file another family can use",
+      "route": "/api/packs/export",
+      "gap": {
+        "run": 7,
+        "blocked_by": "no route /api/packs/export"
+      }
+    },
+    {
+      "id": "use_shared_setup",
+      "want": "Install a setup from a file",
+      "route": "/api/packs/import",
+      "gap": {
+        "run": 7,
+        "blocked_by": "no route /api/packs/import"
+      }
+    },
+    {
+      "id": "undo_mine",
+      "want": "Take back my edit after someone else added a plant",
+      "operations": [
+        {
+          "op": "records.update",
+          "key": "p1",
+          "data": {
+            "room": "Attic"
+          }
+        }
+      ],
+      "then": [
+        {
+          "op": "records.create",
+          "key": "p2",
+          "type_key": "plant",
+          "data": {
+            "title": "Cactus"
+          }
+        }
+      ],
+      "undo": true
+    },
+    {
+      "id": "my_view",
+      "want": "Someone who may only look still hides a block they do not need",
+      "before": [
+        {
+          "op": "ui.put_page",
+          "key": "plants",
+          "definition": {
+            "title": "Plants",
+            "components": [
+              {
+                "key": "all",
+                "kind": "table",
+                "title": "Plants",
+                "type_key": "plant"
+              },
+              {
+                "key": "tips",
+                "kind": "text",
+                "title": "Tips",
+                "text": "Water less in winter."
+              }
+            ]
+          }
+        }
+      ],
+      "as": "viewer",
+      "operations": [
+        {
+          "op": "ui.arrange_page",
+          "key": "plants",
+          "components": [
+            {
+              "key": "tips",
+              "hidden": true
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

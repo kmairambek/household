@@ -1,0 +1,161 @@
+[
+  {
+    "key": "expense",
+    "label": "Expense",
+    "plural": "Expenses",
+    "title_field": "title",
+    "fields": [
+      {
+        "key": "title",
+        "label": "Title",
+        "kind": "text",
+        "required": true
+      },
+      {
+        "key": "amount",
+        "label": "Amount",
+        "kind": "money"
+      },
+      {
+        "key": "date",
+        "label": "Date",
+        "kind": "date"
+      },
+      {
+        "key": "category",
+        "label": "Category",
+        "kind": "choice",
+        "options": [
+          "food",
+          "transport",
+          "home"
+        ]
+      },
+      {
+        "key": "paid",
+        "label": "Paid",
+        "kind": "boolean"
+      }
+    ]
+  },
+  {
+    "key": "payment",
+    "label": "Mandatory payment",
+    "plural": "Mandatory payments",
+    "title_field": "title",
+    "fields": [
+      {
+        "key": "title",
+        "label": "Title",
+        "kind": "text",
+        "required": true
+      },
+      {
+        "key": "amount",
+        "label": "Amount",
+        "kind": "money"
+      },
+      {
+        "key": "date",
+        "label": "Date",
+        "kind": "date"
+      },
+      {
+        "key": "category",
+        "label": "Category",
+        "kind": "choice",
+        "options": [
+          "food",
+          "transport",
+          "home"
+        ]
+      },
+      {
+        "key": "paid",
+        "label": "Paid",
+        "kind": "boolean"
+      }
+    ]
+  },
+  {
+    "key": "task",
+    "label": "Task",
+    "plural": "Tasks",
+    "title_field": "title",
+    "fields": [
+      {
+        "key": "title",
+        "label": "Title",
+        "kind": "text",
+        "required": true
+      },
+      {
+        "key": "date",
+        "label": "Date",
+        "kind": "date"
+      },
+      {
+        "key": "person",
+        "label": "Person",
+        "kind": "choice",
+        "options": [
+          "Alex",
+          "Sam"
+        ]
+      },
+      {
+        "key": "done",
+        "label": "Done",
+        "kind": "boolean"
+      }
+    ]
+  },
+  {
+    "key": "weight",
+    "label": "Weight",
+    "plural": "Weight entries",
+    "title_field": "title",
+    "fields": [
+      {
+        "key": "title",
+        "label": "Title",
+        "kind": "text",
+        "required": true
+      },
+      {
+        "key": "date",
+        "label": "Date",
+        "kind": "date"
+      },
+      {
+        "key": "kg",
+        "label": "Kg",
+        "kind": "number"
+      }
+    ]
+  },
+  {
+    "key": "saving",
+    "label": "Saving",
+    "plural": "Savings",
+    "title_field": "title",
+    "fields": [
+      {
+        "key": "title",
+        "label": "Title",
+        "kind": "text",
+        "required": true
+      },
+      {
+        "key": "amount",
+        "label": "Amount",
+        "kind": "money"
+      },
+      {
+        "key": "date",
+        "label": "Date",
+        "kind": "date"
+      }
+    ]
+  }
+]

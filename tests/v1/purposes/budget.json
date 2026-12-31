@@ -1,0 +1,421 @@
+{
+  "purpose": "Budget",
+  "setup": [
+    {
+      "op": "schema.put_type",
+      "key": "expense",
+      "definition": {
+        "label": "Expense",
+        "plural": "Expenses",
+        "title_field": "title",
+        "fields": [
+          {
+            "key": "title",
+            "label": "Title",
+            "kind": "text",
+            "required": true
+          },
+          {
+            "key": "amount",
+            "label": "Amount",
+            "kind": "money"
+          },
+          {
+            "key": "date",
+            "label": "Date",
+            "kind": "date"
+          },
+          {
+            "key": "category",
+            "label": "Category",
+            "kind": "choice",
+            "options": [
+              "Food",
+              "Home"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "op": "records.create",
+      "key": "e1",
+      "type_key": "expense",
+      "data": {
+        "title": "Bread",
+        "amount": "2.50",
+        "date": "2026-01-05",
+        "category": "Food"
+      }
+    }
+  ],
+  "needs": [
+    {
+      "id": "month_total",
+      "want": "See this month's total next to last month's",
+      "operations": [
+        {
+          "op": "query.save",
+          "key": "q_month",
+          "definition": {
+            "type_key": "expense",
+            "aggregate": "sum",
+            "aggregate_field": "amount",
+            "period": {
+              "kind": "this_month",
+              "field": "date"
+            },
+            "compare": "previous_period"
+          }
+        },
+        {
+          "op": "ui.put_page",
+          "key": "budget",
+          "definition": {
+            "title": "Budget",
+            "components": [
+              {
+                "key": "total",
+                "kind": "metric",
+                "title": "This month",
+                "query_key": "q_month",
+                "compare": true
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "by_category",
+      "want": "See spending by category as a chart",
+      "operations": [
+        {
+          "op": "query.save",
+          "key": "q_cat",
+          "definition": {
+            "type_key": "expense",
+            "aggregate": "sum",
+            "aggregate_field": "amount",
+            "group_by": {
+              "field": "category"
+            }
+          }
+        },
+        {
+          "op": "ui.put_page",
+          "key": "budget",
+          "definition": {
+            "title": "Budget",
+            "components": [
+              {
+                "key": "cat",
+                "kind": "chart",
+                "title": "By category",
+                "query_key": "q_cat",
+                "chart": {
+                  "type": "donut"
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "new_category",
+      "want": "Add a category after the collection is already in use",
+      "operations": [
+        {
+          "op": "schema.put_type",
+          "key": "expense",
+          "definition": {
+            "label": "Expense",
+            "plural": "Expenses",
+            "title_field": "title",
+            "fields": [
+              {
+                "key": "title",
+                "label": "Title",
+                "kind": "text",
+                "required": true
+              },
+              {
+                "key": "amount",
+                "label": "Amount",
+                "kind": "money"
+              },
+              {
+                "key": "date",
+                "label": "Date",
+                "kind": "date"
+              },
+              {
+                "key": "category",
+                "label": "Category",
+                "kind": "choice",
+                "options": [
+                  "Food",
+                  "Home",
+                  "Travel"
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "reorder_fields",
+      "want": "Put the fields in the order we fill them in",
+      "operations": [
+        {
+          "op": "schema.put_type",
+          "key": "expense",
+          "definition": {
+            "label": "Expense",
+            "plural": "Expenses",
+            "title_field": "title",
+            "fields": [
+              {
+                "key": "title",
+                "label": "Title",
+                "kind": "text",
+                "required": true
+              },
+              {
+                "key": "date",
+                "label": "Date",
+                "kind": "date"
+              },
+              {
+                "key": "amount",
+                "label": "Amount",
+                "kind": "money"
+              },
+              {
+                "key": "category",
+                "label": "Category",
+                "kind": "choice",
+                "options": [
+                  "Food",
+                  "Home"
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "who_paid",
+      "want": "Choose the family member who paid, not type a name",
+      "operations": [
+        {
+          "op": "schema.put_type",
+          "key": "expense",
+          "definition": {
+            "label": "Expense",
+            "plural": "Expenses",
+            "title_field": "title",
+            "fields": [
+              {
+                "key": "title",
+                "label": "Title",
+                "kind": "text",
+                "required": true
+              },
+              {
+                "key": "amount",
+                "label": "Amount",
+                "kind": "money"
+              },
+              {
+                "key": "date",
+                "label": "Date",
+                "kind": "date"
+              },
+              {
+                "key": "category",
+                "label": "Category",
+                "kind": "choice",
+                "options": [
+                  "Food",
+                  "Home"
+                ]
+              },
+              {
+                "key": "paid_by",
+                "label": "Paid by",
+                "kind": "member"
+              }
+            ]
+          }
+        }
+      ],
+      "gap": {
+        "run": 4,
+        "blocked_by": "fields.4.kind"
+      }
+    },
+    {
+      "id": "receipt",
+      "want": "Keep the receipt photo in the expense itself",
+      "operations": [
+        {
+          "op": "schema.put_type",
+          "key": "expense",
+          "definition": {
+            "label": "Expense",
+            "plural": "Expenses",
+            "title_field": "title",
+            "fields": [
+              {
+                "key": "title",
+                "label": "Title",
+                "kind": "text",
+                "required": true
+              },
+              {
+                "key": "amount",
+                "label": "Amount",
+                "kind": "money"
+              },
+              {
+                "key": "date",
+                "label": "Date",
+                "kind": "date"
+              },
+              {
+                "key": "category",
+                "label": "Category",
+                "kind": "choice",
+                "options": [
+                  "Food",
+                  "Home"
+                ]
+              },
+              {
+                "key": "receipt",
+                "label": "Receipt",
+                "kind": "file",
+                "accept": [
+                  "image",
+                  "document"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "gap": {
+        "run": 5,
+        "blocked_by": "fields.4.kind"
+      }
+    },
+    {
+      "id": "monthly_bill",
+      "want": "Be reminded of a bill every month",
+      "operations": [
+        {
+          "op": "workflow.put",
+          "key": "bill",
+          "definition": {
+            "label": "Bill",
+            "type_key": "expense",
+            "date_field": "date",
+            "schedule": "every",
+            "every": {
+              "count": 1,
+              "unit": "month"
+            }
+          }
+        }
+      ],
+      "gap": {
+        "run": 6,
+        "blocked_by": "definition.schedule"
+      }
+    },
+    {
+      "id": "second_budget",
+      "want": "Use the budget template twice, for home and for a trip",
+      "apply_twice": "budget",
+      "gap": {
+        "run": 7,
+        "blocked_by": "template_conflict"
+      }
+    },
+    {
+      "id": "years_of_entries",
+      "want": "Keep totals working after several years of entries",
+      "rows": {
+        "type_key": "expense",
+        "count": 2500,
+        "data": {
+          "title": "Entry",
+          "amount": "1.00",
+          "date": "2025-03-01"
+        }
+      },
+      "query": {
+        "type_key": "expense",
+        "aggregate": "sum",
+        "aggregate_field": "amount"
+      },
+      "gap": {
+        "run": 9,
+        "blocked_by": "query_budget"
+      }
+    },
+    {
+      "id": "save_together",
+      "want": "Correct an expense while someone else adds another one",
+      "meanwhile": [
+        {
+          "op": "records.create",
+          "key": "e2",
+          "type_key": "expense",
+          "data": {
+            "title": "Milk",
+            "amount": "1.80"
+          }
+        }
+      ],
+      "operations": [
+        {
+          "op": "records.update",
+          "key": "e1",
+          "data": {
+            "amount": "2.70"
+          }
+        }
+      ]
+    },
+    {
+      "id": "undo_mine",
+      "want": "Take back my correction after someone else added an expense",
+      "operations": [
+        {
+          "op": "records.update",
+          "key": "e1",
+          "data": {
+            "amount": "99.00"
+          }
+        }
+      ],
+      "then": [
+        {
+          "op": "records.create",
+          "key": "e2",
+          "type_key": "expense",
+          "data": {
+            "title": "Milk",
+            "amount": "1.80"
+          }
+        }
+      ],
+      "undo": true
+    }
+  ]
+}

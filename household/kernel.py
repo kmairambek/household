@@ -1,0 +1,649 @@
+"""Trusted execution boundary. All mutations serialize on the household row."""
+
+import copy
+import hashlib
+import json
+import math
+from datetime import date, datetime
+from decimal import Decimal, InvalidOperation
+
+from django.db import connection, transaction
+from django.db.models import Q
+
+from household_sdk.contracts import ChangeRequest, Query, UndoRequest
+
+from .models import ChangeSet, Household, Member, Resource
+
+
+class KernelError(Exception):
+    def __init__(self, code, message, status=400, params=None):
+        self.code, self.message, self.status = code, message, status
+        self.params = params or {}
+        super().__init__(message)
+
+
+def fail(code, message, status=400, params=None):
+    raise KernelError(code, message, status, params)
+
+
+def digest(value):
+    return hashlib.sha256(
+        json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
+    ).hexdigest()
+
+
+def adult(actor):
+    return actor.role in ("owner", "adult")
+
+
+def scope_allows(scope, actor, owner_id):
+    return (
+        scope == "household"
+        or (scope == "adults" and adult(actor))
+        or (scope == "private" and actor.id == owner_id)
+    )
+
+
+def resources(actor):
+    return Resource.objects.filter(household_id=actor.household_id)
+
+
+def get_resource(actor, kind, key, archived=False):
+    obj = resources(actor).filter(kind=kind, key=key).first()
+    if obj is None or (obj.archived and not archived):
+        fail("not_found", "Resource not found or unavailable", 404)
+    return obj
+
+
+def readable(actor, obj, cloud=False):
+    if obj.archived:
+        return False
+    if obj.kind == "attachment":
+        parent = resources(actor).filter(kind="record", key=obj.body["record_key"]).first()
+        return bool(not cloud and parent and readable(actor, parent))
+    if obj.kind == "record":
+        typ = resources(actor).filter(kind="type", key=obj.body["type_key"], archived=False).first()
+        return bool(
+            typ and readable(actor, typ, cloud) and scope_allows(obj.body["visibility"], actor, obj.owner_id)
+        )
+    if obj.kind == "edge":
+        return all(
+            (r := resources(actor).filter(kind="record", key=obj.body[k]).first())
+            and readable(actor, r, cloud)
+            for k in ("from_key", "to_key")
+        )
+    if obj.kind == "view":
+        return actor.id == obj.owner_id
+    if obj.kind in ("workflow", "query"):
+        typ = resources(actor).filter(kind="type", key=obj.body["type_key"], archived=False).first()
+        return bool(
+            typ
+            and readable(actor, typ, cloud)
+            and (obj.kind != "workflow" or actor.id == obj.owner_id or adult(actor))
+        )
+    policy = obj.body.get("policy", {})
+    return scope_allows(policy.get("read", "household"), actor, obj.owner_id) and not (
+        cloud and policy.get("sealed", False)
+    )
+
+
+def require_read(actor, obj):
+    if not readable(actor, obj):
+        fail("not_found", "Resource not found or unavailable", 404)
+
+
+def require_write(actor, obj):
+    if obj.kind == "view":
+        # How someone sees a page is theirs alone, whatever their role.
+        if obj.owner_id != actor.id:
+            fail("forbidden", "Resource access denied", 403)
+        return
+    if actor.role == "viewer":
+        fail("forbidden", "This member has read-only access", 403)
+    if obj.kind == "attachment":
+        require_write(actor, get_resource(actor, "record", obj.body["record_key"], archived=True))
+    elif obj.kind == "edge":
+        for endpoint in ("from_key", "to_key"):
+            require_write(actor, get_resource(actor, "record", obj.body[endpoint], archived=True))
+    elif obj.kind == "record":
+        typ = get_resource(actor, "type", obj.body["type_key"])
+        # Archived records may be restored, but their original policies still apply.
+        if not readable(actor, typ) or not scope_allows(obj.body["visibility"], actor, obj.owner_id):
+            fail("forbidden", "Record access denied", 403)
+        if not scope_allows(typ.body["policy"]["write"], actor, obj.owner_id):
+            fail("forbidden", "Record write denied", 403)
+    else:
+        if not adult(actor):
+            fail("forbidden", "An adult member is required for configuration changes", 403)
+        if not scope_allows(obj.body.get("policy", {}).get("read", "household"), actor, obj.owner_id):
+            fail("forbidden", "Resource access denied", 403)
+        if not scope_allows(obj.body.get("policy", {}).get("write", "adults"), actor, obj.owner_id):
+            fail("forbidden", "Resource write denied", 403)
+
+
+def field_visible(actor, field, owner_id, cloud=False):
+    return scope_allows(field.get("read", "household"), actor, owner_id) and not (
+        cloud and field.get("sealed")
+    )
+
+
+def serialize(actor, obj, cloud=False, *, record_type=None):
+    body = copy.deepcopy(obj.body)
+    if obj.kind == "type":
+        body["fields"] = [f for f in body["fields"] if field_visible(actor, f, obj.owner_id, cloud)]
+    if obj.kind == "record":
+        typ = record_type or get_resource(actor, "type", body["type_key"])
+        allowed = {f["key"] for f in typ.body["fields"] if field_visible(actor, f, obj.owner_id, cloud)}
+        body["data"] = {k: v for k, v in body["data"].items() if k in allowed}
+    return {
+        "kind": obj.kind,
+        "key": obj.key,
+        "body": body,
+        "owner_id": obj.owner_id,
+        "version": obj.version,
+    }
+
+
+def validate_value(field, value):
+    kind = field["kind"]
+    if value is None:
+        if field["required"]:
+            fail(
+                "invalid_record",
+                f"{field['key']} is required",
+                params={"field": field["key"], "kind": field["kind"]},
+            )
+        return
+    valid = True
+    if kind == "text":
+        valid = isinstance(value, str) and len(value) <= 4000
+    elif kind == "choice":
+        valid = isinstance(value, str) and value in field["options"]
+    elif kind == "boolean":
+        valid = type(value) is bool
+    elif kind == "number":
+        valid = type(value) in (int, float) and abs(value) <= 1e15 and math.isfinite(value)
+    elif kind == "money":
+        try:
+            n = Decimal(value) if isinstance(value, str) else Decimal("NaN")
+            valid = n.is_finite() and abs(n) <= Decimal("1000000000000") and n.as_tuple().exponent >= -2
+        except InvalidOperation:
+            valid = False
+    elif kind in ("date", "datetime"):
+        try:
+            if not isinstance(value, str):
+                raise ValueError
+            if kind == "date":
+                valid = date.fromisoformat(value).isoformat() == value
+            else:
+                valid = datetime.fromisoformat(value).tzinfo is not None
+        except (ValueError, TypeError):
+            valid = False
+    if not valid:
+        hint = {
+            "number": "Use a JSON number such as 5, never a quoted string.",
+            "boolean": "Use JSON true or false, never quoted strings.",
+            "money": 'Use a decimal string such as "5.00".',
+            "date": 'Use an ISO date string such as "2026-09-05".',
+        }.get(kind, "")
+        if not field["required"]:
+            hint += (
+                " For an empty optional value, omit the field or use JSON null; do not use an empty string."
+            )
+        fail(
+            "invalid_record",
+            f"Invalid {kind} value for {field['key']}. {hint}".strip(),
+            params={"field": field["key"], "kind": kind},
+        )
+
+
+def validate_data(actor, typ, data, owner_id, changed_keys):
+    fields = {f["key"]: f for f in typ.body["fields"]}
+    if data.keys() - fields.keys():
+        fail("invalid_record", "Unknown record field")
+    for key in changed_keys:
+        if not field_visible(actor, fields[key], owner_id):
+            fail("forbidden", "Cannot write a restricted field", 403)
+    for key, field in fields.items():
+        validate_value(field, data.get(key))
+
+
+def validate_query(actor, query):
+    from .queries import validate_query as validate
+
+    return validate(actor, query)
+
+
+def query_rows(actor, query, cloud=False):
+    from .queries import query_rows as run
+
+    return run(actor, query, cloud=cloud)
+
+
+def receipt(change, actor=None):
+    actor = actor or change.actor
+    summary = (
+        change.summary
+        if change.actor_role and change.actor_role == actor.role
+        else "Earlier change; summary unavailable under current access"
+    )
+    return {
+        "id": str(change.id),
+        "version": change.version,
+        "summary": summary,
+        "source": change.source,
+        "operation_count": len(change.changes),
+        "created_at": change.created_at.isoformat(),
+        "undo_of": str(change.undo_of_id) if change.undo_of_id else None,
+    }
+
+
+def snapshot(obj):
+    return (
+        {"body": copy.deepcopy(obj.body), "owner_id": obj.owner_id, "archived": obj.archived} if obj else None
+    )
+
+
+def transaction_actor(actor):
+    # Fetch membership anew inside the same transaction/lock used by all writes.
+    home = Household.objects.select_for_update().filter(pk=actor.household_id).first()
+    if home is None:
+        fail("not_found", "Household not found", 404)
+    if home.deleted_at is not None:
+        fail("household_deleted", "This household has been deleted", 404)
+    current = (
+        Member.objects.select_related("user")
+        .filter(pk=actor.pk, household=home, user__is_active=True, is_active=True)
+        .first()
+    )
+    if not current:
+        fail("unauthorized", "Membership is no longer active", 401)
+    current.household = home
+    if connection.vendor == "postgresql":
+        with connection.cursor() as cursor:
+            cursor.execute("SET LOCAL statement_timeout = '5000ms'")
+            cursor.execute("SELECT set_config('household.tenant_id', %s, true)", [str(home.id)])
+    return home, current
+
+
+def replay(actor, key, request_hash):
+    old = ChangeSet.objects.filter(household_id=actor.household_id, idempotency_key=key).first()
+    if old:
+        if old.actor_id != actor.id or old.request_hash != request_hash:
+            fail("idempotency_conflict", "Idempotency key was already used for a different request", 409)
+        return receipt(old)
+
+
+def require_attachment_capacity(actor, body, key):
+    if (
+        resources(actor)
+        .filter(kind="attachment", archived=False, body__record_key=body["record_key"])
+        .exclude(key=key)
+        .count()
+        >= 20
+    ):
+        fail("file_limit", "A record can have at most 20 active attachments.", 422, {"limit": 20})
+
+
+def write_resource(actor, kind, key, body, changes, create=False, archived=False):
+    old = resources(actor).filter(kind=kind, key=key).first()
+    if create and old:
+        fail("already_exists", "Resource key is already in use", 409)
+    if old:
+        require_write(actor, old)
+    if kind == "attachment" and not archived and (old is None or old.archived):
+        require_attachment_capacity(actor, body, key)
+    before = snapshot(old)
+    obj = old or Resource(household_id=actor.household_id, kind=kind, key=key, owner=actor)
+    obj.body, obj.archived, obj.version = body, archived, actor.household.version + 1
+    obj.save()
+    changes.append({"kind": kind, "key": key, "before": before, "after": snapshot(obj)})
+    return obj
+
+
+def target(actor, op):
+    """The one item an operation writes."""
+    from .pages import view_key
+
+    if op.op == "ui.arrange_page":
+        return "view", view_key(actor, op.key)
+    if op.op == "ui.set_theme":
+        return "theme", "theme"
+    if op.op.startswith("config."):
+        return op.kind, op.key
+    kinds = {
+        "schema.put_type": "type",
+        "schema.put_relation": "relation",
+        "records.link": "edge",
+        "records.unlink": "edge",
+        "query.save": "query",
+        "ui.put_page": "page",
+        "workflow.put": "workflow",
+    }
+    return kinds.get(op.op) or ("attachment" if op.op.startswith("files.") else "record"), op.key
+
+
+def matching(actor, items):
+    """The stored items with these kinds and keys."""
+    keys = {}
+    for kind, key in items:
+        keys.setdefault(kind, set()).add(key)
+    wanted = Q()
+    for kind, names in keys.items():
+        wanted |= Q(kind=kind, key__in=names)
+    return resources(actor).filter(wanted) if keys else resources(actor).none()
+
+
+def check_read_version(home, version):
+    # A client can be ahead only after a restore from backup. Its view describes another history.
+    if version > home.version:
+        fail("version_unknown", "Load the household again, then retry with a new key.", 409)
+
+
+def execute_op(actor, op, changes):
+    from .configuration import (
+        apply_config_op,
+        check_free,
+        check_page,
+        check_type_change,
+        check_workflow,
+    )
+    from .pages import arrange_page, keep_unseen_blocks, keep_unseen_fields
+
+    name = op.op
+    if name == "ui.arrange_page":
+        arrange_page(actor, op, changes)
+        return
+    if not name.startswith(("records.", "files.")) and not adult(actor):
+        fail("forbidden", "An adult member is required for configuration changes", 403)
+    if name == "schema.put_type":
+        old = resources(actor).filter(kind="type", key=op.key).first()
+        definition = op.definition.model_dump()
+        if old:
+            if old.archived:
+                fail(
+                    "archived_key",
+                    "A removed collection uses this key. Bring it back or choose another key",
+                    409,
+                )
+            require_write(actor, old)
+            definition = keep_unseen_fields(actor, old, op.definition).model_dump()
+            check_type_change(actor, op.key, old.body, definition)
+        write_resource(actor, "type", op.key, definition, changes)
+    elif name == "records.create":
+        typ = get_resource(actor, "type", op.type_key)
+        require_read(actor, typ)
+        body = {"type_key": op.type_key, "data": op.data, "visibility": op.visibility}
+        stub = Resource(kind="record", body=body, owner=actor)
+        require_write(actor, stub)
+        validate_data(actor, typ, op.data, actor.id, op.data.keys())
+        write_resource(actor, "record", op.key, body, changes, create=True)
+    elif name == "records.update":
+        obj = get_resource(actor, "record", op.key)
+        require_write(actor, obj)
+        body = copy.deepcopy(obj.body)
+        body["data"].update(op.data)
+        if op.visibility and op.visibility != body["visibility"]:
+            if obj.owner_id != actor.id:
+                fail("visibility_owner", "Only the person who added this can change who sees it", 403)
+            body["visibility"] = op.visibility
+            require_write(actor, Resource(kind="record", body=body, owner=actor))
+        validate_data(
+            actor, get_resource(actor, "type", body["type_key"]), body["data"], obj.owner_id, op.data.keys()
+        )
+        write_resource(actor, "record", op.key, body, changes)
+    elif name in ("records.archive", "records.restore"):
+        obj = get_resource(actor, "record", op.key, archived=True)
+        require_write(actor, obj)
+        if name == "records.restore":
+            typ = get_resource(actor, "type", obj.body["type_key"])
+            validate_data(actor, typ, obj.body["data"], obj.owner_id, ())
+        write_resource(actor, "record", op.key, obj.body, changes, archived=name == "records.archive")
+    elif name.startswith("files."):
+        from .attachments import apply_file_op
+
+        apply_file_op(actor, op, changes)
+    elif name.startswith("config."):
+        apply_config_op(actor, op, changes)
+    elif name == "schema.put_relation":
+        for key in (op.from_type, op.to_type):
+            require_read(actor, get_resource(actor, "type", key))
+        check_free(actor, "relation", op.key)
+        body = op.model_dump(exclude={"op", "key"})
+        old = resources(actor).filter(kind="relation", key=op.key).first()
+        if old and any(old.body[k] != body[k] for k in ("from_type", "to_type")):
+            fail("non_additive_schema", "Relation endpoints cannot change")
+        write_resource(actor, "relation", op.key, body, changes)
+    elif name == "records.link":
+        rel = get_resource(actor, "relation", op.relation_key)
+        for key, endpoint in ((op.from_key, "from_type"), (op.to_key, "to_type")):
+            obj = get_resource(actor, "record", key)
+            require_write(actor, obj)
+            if obj.body["type_key"] != rel.body[endpoint]:
+                fail("invalid_relation", "Record does not match relation endpoint")
+        write_resource(actor, "edge", op.key, op.model_dump(exclude={"op", "key"}), changes, create=True)
+    elif name == "records.unlink":
+        obj = get_resource(actor, "edge", op.key)
+        for key in ("from_key", "to_key"):
+            require_write(actor, get_resource(actor, "record", obj.body[key]))
+        write_resource(actor, "edge", op.key, obj.body, changes, archived=True)
+    elif name == "query.save":
+        validate_query(actor, op.definition)
+        check_free(actor, "query", op.key)
+        write_resource(actor, "query", op.key, op.definition.model_dump(), changes)
+    elif name == "ui.put_page":
+        check_page(actor, op.definition)
+        old = resources(actor).filter(kind="page", key=op.key).first()
+        # A removed page's text is replaced, so its key may start again with another audience.
+        if old and not old.archived and old.body["policy"] != op.definition.policy.model_dump():
+            fail("immutable_policy", "Existing page policy cannot change in v1")
+        definition = op.definition
+        if old and not old.archived:
+            require_write(actor, old)
+            definition = keep_unseen_blocks(actor, old.body, definition)
+        write_resource(actor, "page", op.key, definition.model_dump(), changes)
+    elif name == "workflow.put":
+        check_workflow(actor, op.definition)
+        check_free(actor, "workflow", op.key)
+        write_resource(actor, "workflow", op.key, op.definition.model_dump(), changes)
+    elif name == "ui.set_theme":
+        write_resource(actor, "theme", "theme", op.model_dump(exclude={"op"}), changes)
+    else:
+        fail("unsupported_operation", "Unsupported operation")
+
+
+@transaction.atomic
+def execute(actor, request: ChangeRequest, source="member"):
+    from .configuration import about, affected, refuse_broken
+
+    home, actor = transaction_actor(actor)
+    request_hash = digest({"request": request.model_dump(), "source": source})
+    existing = replay(actor, request.idempotency_key, request_hash)
+    if existing:
+        return existing
+    if actor.role == "viewer" and any(op.op != "ui.arrange_page" for op in request.operations):
+        fail("forbidden", "This member has read-only access", 403)
+    check_read_version(home, request.expected_version)
+    targets = {target(actor, op) for op in request.operations}
+    if home.version > request.expected_version:
+        # Everything else is checked again below against what is saved now, so only an item this
+        # person has not seen in its present form is a conflict.
+        newer = list(matching(actor, targets).filter(version__gt=request.expected_version))
+        if newer:
+            about("version_conflict", "{names} changed after you opened it. Refresh and retry", actor, newer)
+    if len(request.model_dump_json().encode("utf-8")) > 200000:
+        fail("budget_exceeded", "ChangeSet exceeds 200 KB", 413)
+    if resources(actor).count() + len(request.operations) > 10000:
+        fail("budget_exceeded", "Household resource budget reached", 422)
+    changes = []
+    # Only a change to something others build on can break what they made.
+    shared = [item for item in targets if item[0] in ("type", "query")]
+    before = affected(actor, shared)
+    for op in request.operations:
+        execute_op(actor, op, changes)
+    refuse_broken(actor, before, affected(actor, shared))
+    home.version += 1
+    home.save(update_fields=["version"])
+    change = ChangeSet.objects.create(
+        household=home,
+        actor=actor,
+        actor_role=actor.role,
+        version=home.version,
+        idempotency_key=request.idempotency_key,
+        request_hash=request_hash,
+        summary=request.summary,
+        source=source,
+        changes=changes,
+    )
+    return receipt(change)
+
+
+def undoable(actor, changes):
+    """Which of these changes nothing has touched since. The rest would overwrite later work."""
+    current = {
+        (obj.kind, obj.key): snapshot(obj)
+        for obj in matching(actor, {(i["kind"], i["key"]) for change in changes for i in change.changes})
+    }
+    return {
+        change.id
+        for change in changes
+        if change.actor_role == actor.role
+        and (actor.role != "viewer" or change.personal)
+        and all(current.get(name) == after for name, after in results(change).items())
+    }
+
+
+def results(change):
+    """How a change left each of its items."""
+    return {(item["kind"], item["key"]): item["after"] for item in change.changes}
+
+
+@transaction.atomic
+def undo(actor, change_id, request: UndoRequest):
+    from .configuration import about, affected, check_type_undo, refuse_broken
+
+    home, actor = transaction_actor(actor)
+    request_hash = digest({"undo": str(change_id), **request.model_dump()})
+    existing = replay(actor, request.idempotency_key, request_hash)
+    if existing:
+        return existing
+    change = ChangeSet.objects.filter(household=home, id=change_id, actor=actor).first()
+    if not change:
+        fail("not_found", "Change not found", 404)
+    check_read_version(home, request.expected_version)
+    left = results(change)
+    newer = [obj for obj in matching(actor, left) if snapshot(obj) != left[(obj.kind, obj.key)]]
+    if newer:
+        about("undo_conflict", "{names} changed again later, so this cannot be undone", actor, newer)
+    before = affected(actor, left)
+    inverses = []
+    for item in reversed(change.changes):
+        obj = get_resource(actor, item["kind"], item["key"], archived=True)
+        require_write(actor, obj)
+        if obj.kind == "record" and item["before"] is not None:
+            previous_data = item["before"]["body"]["data"]
+            current_data = obj.body["data"]
+            changed_keys = {
+                key
+                for key in previous_data.keys() | current_data.keys()
+                if previous_data.get(key) != current_data.get(key)
+            }
+            validate_data(
+                actor,
+                get_resource(actor, "type", obj.body["type_key"]),
+                previous_data,
+                obj.owner_id,
+                changed_keys,
+            )
+        replaced = snapshot(obj)
+        if item["before"] is None:
+            # Retain tombstones and history; undoing this undo restores the object.
+            obj.archived = True
+        else:
+            obj.body = item["before"]["body"]
+            obj.owner_id = item["before"]["owner_id"]
+            obj.archived = item["before"]["archived"]
+        if obj.kind == "attachment" and not obj.archived:
+            require_attachment_capacity(actor, obj.body, obj.key)
+        obj.version = home.version + 1
+        obj.save()
+        inverses.append({"kind": obj.kind, "key": obj.key, "before": replaced, "after": snapshot(obj)})
+    for item in inverses:
+        if item["kind"] == "type":
+            collection = get_resource(actor, "type", item["key"], archived=True)
+            check_type_undo(actor, collection, item["before"], item["after"], change.version)
+    refuse_broken(actor, before, affected(actor, left))
+    home.version += 1
+    home.save(update_fields=["version"])
+    result = ChangeSet.objects.create(
+        household=home,
+        actor=actor,
+        actor_role=actor.role,
+        version=home.version,
+        idempotency_key=request.idempotency_key,
+        request_hash=request_hash,
+        summary="Undo: " + receipt(change, actor)["summary"][:234],
+        source="undo",
+        changes=inverses,
+        undo_of=change,
+    )
+    return receipt(result)
+
+
+@transaction.atomic
+def describe(actor, cloud=False):
+    from .pages import shown_components
+
+    home, actor = transaction_actor(actor)
+    output = []
+    removed_relations = set(
+        resources(actor).filter(kind="relation", archived=True).values_list("key", flat=True)
+    )
+    for obj in (
+        resources(actor)
+        .filter(archived=False)
+        .exclude(kind__in=["record", "attachment"])
+        .order_by("kind", "key")
+    ):
+        if not readable(actor, obj, cloud):
+            continue
+        # Pages, queries and workflow strings can summarize private data. For cloud
+        # context send only safe type schemas, never stored free-form UI narratives.
+        if cloud and obj.kind != "type":
+            continue
+        if obj.kind == "relation":
+            if not all(
+                readable(actor, get_resource(actor, "type", obj.body[k]), cloud)
+                for k in ("from_type", "to_type")
+            ):
+                continue
+        if obj.kind == "edge" and obj.body["relation_key"] in removed_relations:
+            continue
+        if obj.kind == "query":
+            try:
+                validate_query(actor, Query.model_validate(obj.body))
+            except KernelError:
+                continue
+        # Only the page owner sees free text. Shared static page text is authored by
+        # adults intentionally; data bindings always authorize as the viewer.
+        item = serialize(actor, obj, cloud)
+        if obj.kind == "query":
+            item["body"] = Query.model_validate(obj.body).model_dump()
+        if obj.kind == "page":
+            item["body"]["components"] = shown_components(actor, item["body"]["components"])
+        output.append(item)
+    return {
+        "protocol": "household.v1",
+        "household": {
+            "id": str(home.id),
+            "name": home.name,
+            "version": home.version,
+            "cloud_enabled": home.cloud_enabled,
+            "cloud_records_enabled": home.cloud_records_enabled,
+            "locale": home.locale,
+            "timezone": home.timezone,
+            "currency": home.currency,
+        },
+        "member": {"id": actor.id, "name": actor.user.first_name or actor.user.username, "role": actor.role},
+        "resources": output,
+    }

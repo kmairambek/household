@@ -1,0 +1,291 @@
+"""Backup retention and restore validation protect against accidental data loss."""
+
+import importlib.util
+import json
+import os
+import sys
+from datetime import datetime, timedelta
+from pathlib import Path
+from unittest.mock import patch
+
+import pytest
+
+spec = importlib.util.spec_from_file_location(
+    "household_backup", Path(__file__).resolve().parents[1] / "scripts/backup.py"
+)
+backup = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(backup)
+sys.modules.setdefault("backup", backup)
+spec = importlib.util.spec_from_file_location(
+    "household_restore", Path(__file__).resolve().parents[1] / "scripts/restore_check.py"
+)
+restore = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(restore)
+
+
+def test_retains_daily_and_weekly_recovery_points():
+    start = datetime(2026, 9, 6)
+    names = [(start - timedelta(days=i)).strftime("%Y%m%dT%H%M%S%fZ") for i in range(100)]
+    retained = backup.retained_names(names)
+    assert set(names[:14]) <= retained
+    assert len(retained) <= 22
+    assert names[-1] not in retained
+    assert "unrelated-directory" not in backup.retained_names(["unrelated-directory", *names])
+
+
+def test_restore_refuses_corruption_before_creating_scratch_database(tmp_path):
+    (tmp_path / "manifest.json").write_text(json.dumps({"format": 1, "sha256": {"database.dump": "wrong"}}))
+    (tmp_path / "database.dump").write_bytes(b"not a real dump")
+    with patch.object(restore, "run") as command, pytest.raises(ValueError, match="checksum"):
+        restore.verify_backup(tmp_path)
+    command.assert_not_called()
+
+
+def test_offsite_failure_retries_copy_without_repeated_database_dumps(tmp_path, monkeypatch):
+    monkeypatch.setenv("BACKUP_RESTIC_REPOSITORY", "/unavailable-repository")
+    monkeypatch.setenv("BACKUP_RESTIC_PASSWORD", "test-only")
+    name = "20260906T172001423346Z"
+    complete_fixture(tmp_path, name)
+    (tmp_path / "last-local").write_text(name)
+    with (
+        patch.object(backup, "create_backup") as dump,
+        patch.object(backup, "run", side_effect=RuntimeError("offline")),
+    ):
+        for _ in range(2):
+            with pytest.raises(RuntimeError, match="offline"):
+                backup.backup_cycle(tmp_path, tmp_path / "objects")
+    dump.assert_not_called()
+    assert not (tmp_path / "last-success").exists()
+    assert (tmp_path / name).is_dir()
+
+
+def test_failed_restore_removes_only_its_random_scratch_database(tmp_path, monkeypatch):
+    monkeypatch.setenv("PGDATABASE", "live_household_do_not_delete")
+    for name in ("database.dump", "objects.tar.gz"):
+        (tmp_path / name).write_bytes(b"test fixture")
+    (tmp_path / "manifest.json").write_text(
+        json.dumps(
+            {
+                "format": 1,
+                "sha256": {
+                    name: backup.digest(tmp_path / name) for name in ("database.dump", "objects.tar.gz")
+                },
+            }
+        )
+    )
+    calls = []
+
+    def command(*args, **kwargs):
+        calls.append(args)
+        if args[0] == "pg_restore":
+            raise RuntimeError("invalid dump")
+
+    with patch.object(restore, "run", side_effect=command), pytest.raises(RuntimeError):
+        restore.verify_backup(tmp_path)
+    assert [call[0] for call in calls] == ["createdb", "pg_restore", "dropdb"]
+    scratch = calls[0][-1]
+    assert scratch.startswith("household_restore_") and len(scratch) == 50
+    assert calls[-1][-1] == scratch
+    assert scratch != "live_household_do_not_delete"
+
+
+def complete_fixture(root, name):
+    path = root / name
+    path.mkdir()
+    (path / "manifest.json").write_text(json.dumps({"format": 1, "created_at": name}))
+    (path / "database.dump").write_bytes(b"dump")
+    (path / "objects.tar.gz").write_bytes(b"archive")
+    return path
+
+
+def test_retention_candidates_exclude_incomplete_and_unrelated_directories(tmp_path):
+    valid = "20260801T010203000004Z"
+    complete_fixture(tmp_path, valid)
+    incomplete = tmp_path / "20260906T010203000004Z"
+    incomplete.mkdir()
+    unrelated = tmp_path / ("x" * len(valid))
+    unrelated.mkdir()
+    (unrelated / "manifest.json").write_text("{}")
+    wrong = complete_fixture(tmp_path, "20260802T010203000004Z")
+    (wrong / "manifest.json").write_text(json.dumps({"format": 1, "created_at": valid}))
+    link = tmp_path / "20260803T010203000004Z"
+    link.symlink_to(tmp_path / valid)
+    assert backup.complete_backups(tmp_path) == [valid]
+    assert incomplete.exists() and unrelated.exists() and wrong.exists() and link.is_symlink()
+
+
+@pytest.mark.parametrize("pin", [False, True])
+def test_new_backup_directory_and_optional_pin_are_durable_before_retention(tmp_path, pin):
+    old = complete_fixture(tmp_path, "20200101T000000000000Z")
+    calls = []
+    synced_inodes = set()
+
+    def sync(path):
+        path = Path(path)
+        if path.name.startswith(".pending-"):
+            assert (path / "KEEP").exists() is pin
+            if pin:
+                assert (path / "KEEP").stat().st_ino in synced_inodes
+                assert (path / "KEEP").stat().st_mode & 0o777 == 0o600
+        calls.append(("sync", path.name))
+
+    class FakeSnapshot:
+        id = "test-snapshot"
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def query(self, sql):
+            return "[]" if "json_agg" in sql else ""
+
+    def run(*args):
+        Path(next(arg.removeprefix("--file=") for arg in args if arg.startswith("--file="))).write_bytes(
+            b"dump"
+        )
+
+    def remove(path):
+        calls.append(("remove", Path(path).name))
+
+    with (
+        patch.object(backup, "Snapshot", FakeSnapshot),
+        patch.object(backup, "run", side_effect=run),
+        patch.object(backup.os, "fsync", side_effect=lambda fd: synced_inodes.add(os.fstat(fd).st_ino)),
+        patch.object(backup, "sync_directory", side_effect=sync),
+        patch.object(backup, "retained_names", side_effect=lambda names: set(names) - {old.name}),
+        patch.object(backup.shutil, "rmtree", side_effect=remove),
+    ):
+        result = backup.create_backup(tmp_path, tmp_path / "objects", pin=pin)
+    assert calls[0][0] == "sync" and calls[0][1].startswith(".pending-")
+    assert calls[1] == ("sync", tmp_path.name)
+    assert ("remove", old.name) in calls[2:]
+    assert result.name.startswith("202")
+
+
+def test_pin_preserves_same_day_rollback_and_old_checkpoint_until_explicit_unpin(tmp_path):
+    start = datetime(2026, 9, 7, 12)
+    names = [(start - timedelta(days=i)).strftime("%Y%m%dT%H%M%S%fZ") for i in range(100)]
+    for name in names:
+        complete_fixture(tmp_path, name)
+    pre_upgrade = complete_fixture(tmp_path, "20260907T090000000000Z")
+    discarded_same_day = complete_fixture(tmp_path, "20260907T080000000000Z")
+    ancient = tmp_path / names[-1]
+    for snapshot in [pre_upgrade, ancient]:
+        (snapshot / "KEEP").write_text("Pinned checkpoint")
+    backup.prune_backups(tmp_path)
+    assert pre_upgrade.exists() and ancient.exists()
+    assert not discarded_same_day.exists()
+    expected = backup.retained_names(names) | {pre_upgrade.name, ancient.name}
+    assert set(backup.complete_backups(tmp_path)) == expected
+    for snapshot in [pre_upgrade, ancient]:
+        with patch.object(backup, "sync_directory", wraps=backup.sync_directory) as sync:
+            backup.unpin_backup(tmp_path, snapshot.name)
+        sync.assert_called_once_with(snapshot)
+        assert snapshot.exists() and not (snapshot / "KEEP").exists()
+    # Unpin only permits later retention; it never removes a backup immediately.
+    backup.prune_backups(tmp_path)
+    assert not pre_upgrade.exists() and not ancient.exists()
+    assert set(backup.complete_backups(tmp_path)) == backup.retained_names(names)
+
+
+def test_unpin_rejects_paths_outside_complete_backups(tmp_path):
+    snapshot = complete_fixture(tmp_path, "20260907T090000000000Z")
+    marker = snapshot / "KEEP"
+    marker.write_text("Pinned checkpoint")
+    for name in ["../" + snapshot.name, str(snapshot), "missing", ""]:
+        with pytest.raises(ValueError, match="complete backup"):
+            backup.unpin_backup(tmp_path, name)
+    assert marker.exists()
+
+
+def test_pin_requires_explicit_once_and_scheduler_never_pins(monkeypatch, tmp_path):
+    monkeypatch.setattr(sys, "argv", ["backup.py", "--pin"])
+    with patch.object(backup, "backup_cycle") as cycle, pytest.raises(SystemExit) as error:
+        backup.main()
+    assert error.value.code == 2
+    cycle.assert_not_called()
+    monkeypatch.setattr(sys, "argv", ["backup.py", "--root", str(tmp_path)])
+    with (
+        patch.object(backup, "backup_cycle") as cycle,
+        patch.object(backup.time, "sleep", side_effect=StopIteration),
+        pytest.raises(StopIteration),
+    ):
+        backup.main()
+    cycle.assert_called_once_with(str(tmp_path), "/objects", force=False, pin=False)
+    with pytest.raises(ValueError, match="one-time"):
+        backup.backup_cycle(tmp_path, "/objects", pin=True)
+
+
+def test_once_pin_is_explicit_and_unpin_never_creates_a_backup(monkeypatch, tmp_path):
+    monkeypatch.setattr(sys, "argv", ["backup.py", "--root", str(tmp_path), "--once", "--pin"])
+    with patch.object(backup, "backup_cycle") as cycle:
+        backup.main()
+    cycle.assert_called_once_with(str(tmp_path), "/objects", force=True, pin=True)
+    snapshot = complete_fixture(tmp_path, "20260907T090000000000Z")
+    (snapshot / "KEEP").write_text("Pinned checkpoint")
+    monkeypatch.setattr(sys, "argv", ["backup.py", "--root", str(tmp_path), "--unpin", snapshot.name])
+    with patch.object(backup, "backup_cycle") as cycle:
+        backup.main()
+    cycle.assert_not_called()
+    assert not (snapshot / "KEEP").exists()
+
+
+def test_invalid_local_marker_cannot_report_success_without_a_new_dump(tmp_path):
+    (tmp_path / "last-local").write_text("missing-or-partial-directory")
+    with (
+        patch.object(backup, "create_backup", side_effect=RuntimeError("database unavailable")) as dump,
+        patch.object(backup, "sync_offsite") as sync,
+        pytest.raises(RuntimeError),
+    ):
+        backup.backup_cycle(tmp_path, tmp_path / "objects")
+    dump.assert_called_once()
+    sync.assert_not_called()
+    assert not (tmp_path / "last-success").exists()
+
+
+def test_offsite_copy_selects_only_completed_snapshots(tmp_path, monkeypatch):
+    monkeypatch.setenv("BACKUP_RESTIC_REPOSITORY", "/test-repository")
+    monkeypatch.setenv("BACKUP_RESTIC_PASSWORD", "test-only")
+    valid = complete_fixture(tmp_path, "20260906T010203000004Z")
+    unrelated = tmp_path / "unrelated-private-directory"
+    unrelated.mkdir()
+    (unrelated / "manifest.json").write_text("{}")
+    with patch.object(backup, "run") as command:
+        backup.sync_offsite(tmp_path)
+    assert command.call_args_list[0].args == ("restic", "backup", str(valid), "--tag", "household")
+    assert (tmp_path / "last-success").exists()
+
+
+def test_offsite_copy_includes_pinned_same_day_checkpoint(tmp_path, monkeypatch):
+    monkeypatch.setenv("BACKUP_RESTIC_REPOSITORY", "/test-repository")
+    monkeypatch.setenv("BACKUP_RESTIC_PASSWORD", "test-only")
+    checkpoint = complete_fixture(tmp_path, "20260907T090000000000Z")
+    (checkpoint / "KEEP").write_text("Pinned checkpoint")
+    newest = complete_fixture(tmp_path, "20260907T120000000000Z")
+    backup.prune_backups(tmp_path)
+    with patch.object(backup, "run") as command:
+        backup.sync_offsite(tmp_path)
+    assert command.call_args_list[0].args == (
+        "restic",
+        "backup",
+        str(checkpoint),
+        str(newest),
+        "--tag",
+        "household",
+    )
+
+
+def test_snapshot_shutdown_kills_stalled_lock_holder():
+    import subprocess
+    from unittest.mock import Mock
+
+    snapshot = backup.Snapshot()
+    snapshot.process = Mock()
+    snapshot.process.poll.return_value = None
+    snapshot.process.wait.side_effect = [subprocess.TimeoutExpired("psql", 30), 0]
+    with pytest.raises(subprocess.TimeoutExpired):
+        snapshot.__exit__(None, None, None)
+    snapshot.process.kill.assert_called_once()
+    assert snapshot.process.wait.call_count == 2

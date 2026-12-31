@@ -1,0 +1,217 @@
+{
+  "key": "meals",
+  "icon": "utensils",
+  "tags": [
+    "everyday"
+  ],
+  "label": {
+    "en": "Meals and recipes",
+    "ru": "Питание и рецепты"
+  },
+  "description": {
+    "en": "Recipes, a meal plan and reminders on the planned day. Link meals to recipes from record details.",
+    "ru": "Рецепты, план питания и напоминания в выбранный день. Свяжите блюдо с рецептом в карточке записи."
+  },
+  "operations": [
+    {
+      "op": "schema.put_type",
+      "key": "recipe",
+      "definition": {
+        "label": "$t:text.2",
+        "plural": "$t:text.3",
+        "title_field": "title",
+        "policy": {
+          "read": "household",
+          "write": "household"
+        },
+        "fields": [
+          {
+            "key": "title",
+            "label": "$t:text.4",
+            "kind": "text",
+            "required": true
+          },
+          {
+            "key": "ingredients",
+            "label": "$t:text.0",
+            "kind": "text"
+          },
+          {
+            "key": "time",
+            "label": "$t:text.1",
+            "kind": "number"
+          }
+        ]
+      }
+    },
+    {
+      "op": "schema.put_type",
+      "key": "meal",
+      "definition": {
+        "label": "$t:text.7",
+        "plural": "$t:text.8",
+        "title_field": "title",
+        "policy": {
+          "read": "household",
+          "write": "household"
+        },
+        "fields": [
+          {
+            "key": "title",
+            "label": "$t:text.9",
+            "kind": "text",
+            "required": true
+          },
+          {
+            "key": "day",
+            "label": "$t:text.5",
+            "kind": "date"
+          },
+          {
+            "key": "notes",
+            "label": "$t:text.6",
+            "kind": "text"
+          }
+        ]
+      }
+    },
+    {
+      "op": "schema.put_relation",
+      "key": "recipe_meal",
+      "label": "$t:text.10",
+      "from_type": "recipe",
+      "to_type": "meal"
+    },
+    {
+      "op": "ui.put_page",
+      "key": "meals",
+      "definition": {
+        "title": "$t:text.15",
+        "icon": "utensils",
+        "description": "$t:text.16",
+        "policy": {
+          "read": "household",
+          "write": "adults"
+        },
+        "components": [
+          {
+            "key": "recipes",
+            "kind": "cards",
+            "title": "$t:text.11",
+            "type_key": "recipe",
+            "span": "half"
+          },
+          {
+            "key": "meals",
+            "kind": "table",
+            "title": "$t:text.12",
+            "type_key": "meal",
+            "span": "half"
+          },
+          {
+            "key": "add_recipe",
+            "kind": "form",
+            "title": "$t:text.13",
+            "type_key": "recipe",
+            "span": "half"
+          },
+          {
+            "key": "add_meal",
+            "kind": "form",
+            "title": "$t:text.14",
+            "type_key": "meal",
+            "span": "half"
+          }
+        ]
+      }
+    },
+    {
+      "op": "workflow.put",
+      "key": "meal_day",
+      "definition": {
+        "label": "$t:text.17",
+        "type_key": "meal",
+        "recipients": "household",
+        "days_before": 0,
+        "date_field": "day"
+      }
+    }
+  ],
+  "samples": [
+    {
+      "op": "records.create",
+      "key": "sample_recipe",
+      "type_key": "recipe",
+      "data": {
+        "title": "$t:text.18",
+        "ingredients": "$t:text.19",
+        "time": 25
+      }
+    },
+    {
+      "op": "records.create",
+      "key": "sample_meal",
+      "type_key": "meal",
+      "data": {
+        "title": "$t:text.20",
+        "day": "$date:today+1",
+        "notes": ""
+      }
+    },
+    {
+      "op": "records.link",
+      "key": "sample_recipe_meal",
+      "relation_key": "recipe_meal",
+      "from_key": "sample_recipe",
+      "to_key": "sample_meal"
+    }
+  ],
+  "strings": {
+    "en": {
+      "text.0": "Ingredients",
+      "text.1": "Preparation minutes",
+      "text.2": "Recipe",
+      "text.3": "Recipes",
+      "text.4": "Title",
+      "text.5": "Day",
+      "text.6": "Notes",
+      "text.7": "Meal",
+      "text.8": "Meals",
+      "text.9": "Title",
+      "text.10": "Recipe for meal",
+      "text.11": "Recipes",
+      "text.12": "Meal plan",
+      "text.13": "Add a recipe",
+      "text.14": "Plan a meal",
+      "text.15": "Meals and recipes",
+      "text.16": "Recipes, a meal plan and reminders on the planned day. Link meals to recipes from record details.",
+      "text.17": "Planned meal",
+      "text.18": "Vegetable pasta",
+      "text.19": "Pasta, tomatoes, courgette",
+      "text.20": "Vegetable pasta"
+    },
+    "ru": {
+      "text.0": "Ингредиенты",
+      "text.1": "Минут на приготовление",
+      "text.2": "Рецепт",
+      "text.3": "Рецепты",
+      "text.4": "Название",
+      "text.5": "День",
+      "text.6": "Заметки",
+      "text.7": "Блюдо",
+      "text.8": "Блюда",
+      "text.9": "Название",
+      "text.10": "Рецепт блюда",
+      "text.11": "Рецепты",
+      "text.12": "План питания",
+      "text.13": "Добавить рецепт",
+      "text.14": "Запланировать блюдо",
+      "text.15": "Питание и рецепты",
+      "text.16": "Рецепты, план питания и напоминания в выбранный день. Свяжите блюдо с рецептом в карточке записи.",
+      "text.17": "Запланированное блюдо",
+      "text.18": "Паста с овощами",
+      "text.19": "Макароны, помидоры, кабачок",
+      "text.20": "Паста с овощами"
+    }
+  }
+}

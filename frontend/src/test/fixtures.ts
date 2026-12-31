@@ -1,0 +1,76 @@
+import type { State, Resource, TypeDef } from "../types";
+export const state: State = {
+  household: {
+    id: "h-one",
+    name: "Test home",
+    version: 1,
+    cloud_enabled: false,
+  },
+  member: { id: 1, name: "Test member", role: "owner" },
+  resources: [],
+  agent: {
+    enabled: true,
+    provider: "local",
+    model: "test",
+    cloud: false,
+    disclosure: "",
+  },
+};
+export const type: Resource<TypeDef> = {
+  key: "books",
+  kind: "type",
+  owner_id: 1,
+  body: {
+    label: "Book",
+    plural: "Books",
+    title_field: "title",
+    policy: { read: "household", write: "household", sealed: false },
+    fields: [
+      {
+        key: "title",
+        label: "Title",
+        kind: "text",
+        required: true,
+        options: [],
+        read: "household",
+        sealed: false,
+      },
+      {
+        key: "rating",
+        label: "Rating",
+        kind: "number",
+        required: false,
+        options: [],
+        read: "household",
+        sealed: false,
+      },
+      {
+        key: "price",
+        label: "Price",
+        kind: "money",
+        required: false,
+        options: [],
+        read: "household",
+        sealed: false,
+      },
+      {
+        key: "finished",
+        label: "Finished",
+        kind: "boolean",
+        required: false,
+        options: [],
+        read: "household",
+        sealed: false,
+      },
+      {
+        key: "due",
+        label: "Due",
+        kind: "date",
+        required: false,
+        options: [],
+        read: "household",
+        sealed: false,
+      },
+    ],
+  },
+};

@@ -1,0 +1,68 @@
+# Changelog
+
+## Unreleased
+
+**Several people at once.** A save is refused only when someone changed the same item since you opened
+it, and the message says which one. You can undo your own change even after others have worked on
+something else. Open forms remember the version they started from, so they no longer overwrite a newer
+entry without warning. A change that would stop someone's page or reminder from working is refused.
+
+**My view.** Everyone, including people who may only look, can hide, move and filter the blocks of a
+page for themselves. The shared page does not change, and new shared blocks still appear.
+
+**Hidden parts stay.** Saving a shared page or collection keeps the blocks and fields its editor cannot
+see. Before this, saving such a page deleted them.
+
+The contract gains `ui.arrange_page`. For integrations, `409 version_conflict` now concerns the items in
+your change, not the whole household. New codes: `version_unknown`, `would_break`, `undo_entries`,
+`undo_field`, `unseen_limit`, `unknown_block` and `filter_limit`. Back up before upgrading: migration
+0015 adds a version to every item.
+
+**Create and change anything.** Collections, fields, pages and reminders can be made and changed on
+screen with the assistant off. Rename and reorder fields, add choices, make a field optional or stop
+asking for it; saved values stay. Remove a collection, page or reminder and bring it back from Removed
+items, along with archived entries. Choose who sees an entry, and give each page an icon. The assistant
+can start a new collection with a page and a form from a plain request, and says who can see it.
+
+The contract gains `config.archive`, `config.restore`, `hidden` on fields, `icon` on pages and
+`visibility` on `records.update`. The `non_additive_schema` error is replaced by specific codes for
+collections. A removed collection's key can no longer be reused; bring the collection back instead.
+
+Dashboard grammar and page editor: periods, grouping, comparisons, charts and swipe strips, all
+editable with the assistant off. `main` now includes this work.
+
+Preparation for v1. `tests/v1` states what a family needs for six purposes and runs it against the
+kernel. New contract words must serve two purposes, and the core may not name a subject, language or
+server. The hard-coded garage example gave way to the template gallery, and
+`POST /api/examples/garage` is gone; use `POST /api/templates/apply`. Assistant suggestions name the
+household's own collections. Words for intents, bot commands and messages moved to the locale files.
+New installations default to UTC and USD. Checks now run on every push to `main`.
+
+## 0.3.0 — 2026-09-07
+
+Telegram Mini App and bot with revocable bearer devices, account linking, invitation
+joins, password recovery, group binding, and confirmed voice commands. Durable inboxes
+and delivery queues provide personal reminders, private-safe daily group digests,
+quiet hours, retries and optional activity posts.
+
+Nine localized templates, yearly reminders and agendas, nine colour palettes, and
+personal light/dark/auto preferences. Account export/anonymization and household
+deletion/restoration complete the lifecycle. Earlier template batches can be undone
+after later batches have been reverted.
+
+JSON request logs, optional sanitized Sentry, private metrics, worker health and
+elapsed-time scheduling; versioned images, controlled migrations, scheduled snapshot
+backups, pinned upgrade checkpoints and scripted restore drills. CI now includes
+browser acceptance and a gated release-image workflow. BotFather, deployment and
+operations guides document the owner setup and live acceptance checks.
+
+## 0.2.0 — 2026-09-06
+
+English and Russian UI and voice CRUD; persistent mobile assistant; passkeys;
+private scanned attachments; CSV transfer and search; reminders; offline reading;
+account, authorization, and worker hardening.
+
+## 0.1.0 — 2026-09-05
+
+Django-Bolt and React household runtime with a typed atomic executor, PostgreSQL
+tenant isolation, authorized AI changes, undo, shared households, and local setup.

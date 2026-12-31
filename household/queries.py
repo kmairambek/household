@@ -1,0 +1,303 @@
+"""Bounded, viewer-authorized dashboard query interpreter (grammar 1.1)."""
+
+import json
+from datetime import date, datetime, timedelta
+from decimal import Decimal
+from zoneinfo import ZoneInfo
+
+from django.db.models import Q
+from django.utils import timezone
+
+
+def shift_month(day, months):
+    index = day.year * 12 + day.month - 1 + months
+    return date(index // 12, index % 12 + 1, 1)
+
+
+def period_bounds(kind, today):
+    week = today - timedelta(days=today.weekday())
+    month = today.replace(day=1)
+    if kind == "all_time":
+        return None, None
+    if kind == "this_week":
+        return week, week + timedelta(days=7)
+    if kind == "last_week":
+        return week - timedelta(days=7), week
+    if kind == "this_month":
+        return month, shift_month(month, 1)
+    if kind == "last_month":
+        return shift_month(month, -1), month
+    if kind == "this_year":
+        return date(today.year, 1, 1), date(today.year + 1, 1, 1)
+    if kind == "last_12_months":
+        return shift_month(month, -11), shift_month(month, 1)
+    days = {"last_7_days": 7, "last_30_days": 30, "last_90_days": 90}[kind]
+    return today - timedelta(days=days - 1), today + timedelta(days=1)
+
+
+def previous_bounds(kind, start, end):
+    if kind in ("this_month", "last_month"):
+        return shift_month(start, -1), start
+    if kind == "last_12_months":
+        return shift_month(start, -12), start
+    if kind == "this_year":
+        return date(start.year - 1, 1, 1), start
+    return start - (end - start), start
+
+
+def bucket_start(day, bucket):
+    if bucket == "week":
+        return day - timedelta(days=day.weekday())
+    if bucket == "month":
+        return day.replace(day=1)
+    if bucket == "year":
+        return day.replace(month=1, day=1)
+    return day
+
+
+def next_bucket(day, bucket):
+    # Stored ISO dates include year 9999. Stop at the representable boundary.
+    if day.year == 9999 and (
+        bucket == "year"
+        or bucket == "month"
+        and day.month == 12
+        or day == date.max
+        or bucket == "week"
+        and (date.max - day).days < 7
+    ):
+        return date.max
+    if bucket == "month":
+        return shift_month(day, 1)
+    if bucket == "year":
+        return date(day.year + 1, 1, 1)
+    return day + timedelta(days=7 if bucket == "week" else 1)
+
+
+def query_fields(query):
+    return {p.field for p in query.where} | {
+        key
+        for key in (
+            query.order_by,
+            query.aggregate_field,
+            query.period.field if query.period else None,
+            query.group_by.field if query.group_by else None,
+        )
+        if key
+    }
+
+
+def validate_query(actor, query):
+    from .kernel import fail, field_visible, get_resource, require_read, validate_value
+
+    typ = get_resource(actor, "type", query.type_key)
+    require_read(actor, typ)
+    fields = {field["key"]: field for field in typ.body["fields"]}
+    for key in query_fields(query):
+        if (
+            key not in fields
+            or fields[key]["read"] == "private"
+            or not field_visible(actor, fields[key], typ.owner_id)
+        ):
+            fail("invalid_query", "Query references an unavailable field")
+    if query.aggregate in ("sum", "avg", "min", "max"):
+        if not query.aggregate_field or fields[query.aggregate_field]["kind"] not in ("money", "number"):
+            fail("invalid_query", "Numeric aggregation requires a numeric aggregate_field")
+    elif query.aggregate_field:
+        fail("invalid_query", "aggregate_field requires a numeric aggregate")
+    if query.period and fields[query.period.field]["kind"] not in ("date", "datetime"):
+        fail("invalid_query", "Periods require a date or datetime field")
+    if query.group_by:
+        kind = fields[query.group_by.field]["kind"]
+        if kind not in ("choice", "text", "boolean", "date", "datetime"):
+            fail("invalid_query", "Group by a categorical or date field")
+        if (kind in ("date", "datetime")) != bool(query.group_by.bucket):
+            fail("invalid_query", "Date grouping requires a bucket; categorical grouping cannot use one")
+    for pred in query.where:
+        if pred.op == "is_empty":
+            continue
+        values = pred.value if pred.op == "in" else [pred.value]
+        for value in values:
+            validate_value({**fields[pred.field], "required": False}, value)
+        if pred.op == "contains" and fields[pred.field]["kind"] != "text":
+            fail("invalid_query", "contains requires text")
+    return typ
+
+
+def query_rows(actor, query, cloud=False):
+    from .kernel import adult, fail, field_visible, readable, resources, serialize
+
+    typ = validate_query(actor, query)
+    if not readable(actor, typ, cloud):
+        fail("forbidden", "This type cannot be disclosed to the provider", 403)
+    fields = {field["key"]: field for field in typ.body["fields"]}
+    if any(not field_visible(actor, fields[key], typ.owner_id, cloud) for key in query_fields(query)):
+        fail("forbidden", "Query references a sealed field", 403)
+    visibility = Q(body__visibility="household") | Q(owner=actor, body__visibility="private")
+    if adult(actor):
+        visibility |= Q(body__visibility="adults")
+    candidates = list(
+        resources(actor)
+        .filter(kind="record", archived=False, body__type_key=query.type_key)
+        .filter(visibility)
+        .order_by("id")[:2001]
+    )
+    if len(candidates) > 2000:
+        fail("query_budget", "This type exceeds the v1 query budget of 2,000 visible records", 422)
+    zone = ZoneInfo(actor.household.timezone)
+
+    def day_value(row, key):
+        value = row.body["data"].get(key)
+        if value in (None, ""):
+            return None
+        return (
+            datetime.fromisoformat(value).astimezone(zone).date()
+            if fields[key]["kind"] == "datetime"
+            else date.fromisoformat(value)
+        )
+
+    def normalized(key, value):
+        if value is None:
+            return None
+        if fields[key]["kind"] == "datetime":
+            return datetime.fromisoformat(value)
+        return Decimal(str(value)) if fields[key]["kind"] in ("money", "number") else value
+
+    def matches(row):
+        for pred in query.where:
+            raw = row.body["data"].get(pred.field)
+            a = normalized(pred.field, raw)
+            if pred.op == "is_empty":
+                ok = (raw in (None, "")) == (pred.value is not False)
+            elif pred.op == "in":
+                ok = a in [normalized(pred.field, value) for value in pred.value]
+            else:
+                b = normalized(pred.field, pred.value)
+                if pred.op == "eq":
+                    ok = a == b
+                elif pred.op == "ne":
+                    ok = a != b
+                elif a is None or b is None:
+                    ok = False
+                elif pred.op == "contains":
+                    ok = b.casefold() in a.casefold()
+                else:
+                    ok = {
+                        "lt": lambda: a < b,
+                        "lte": lambda: a <= b,
+                        "gt": lambda: a > b,
+                        "gte": lambda: a >= b,
+                    }[pred.op]()
+            if not ok:
+                return False
+        return True
+
+    filtered = [row for row in candidates if matches(row)]
+    start, end = (
+        period_bounds(query.period.kind, timezone.localdate(timezone=zone)) if query.period else (None, None)
+    )
+
+    def in_period(row, lower, upper):
+        if lower is None:
+            return True
+        day = day_value(row, query.period.field)
+        return day is not None and lower <= day < upper
+
+    matched = [row for row in filtered if in_period(row, start, end)]
+    if query.order_by:
+        key = query.order_by
+        # Missing values always go last, in either direction.
+        present = [row for row in matched if row.body["data"].get(key) is not None]
+        present.sort(key=lambda row: normalized(key, row.body["data"].get(key)), reverse=query.descending)
+        matched = present + [row for row in matched if row.body["data"].get(key) is None]
+
+    def aggregate(rows):
+        if query.aggregate == "count":
+            return len(rows)
+        if query.aggregate is None:
+            return None
+        values = [
+            Decimal(str(row.body["data"][query.aggregate_field]))
+            for row in rows
+            if row.body["data"].get(query.aggregate_field) is not None
+        ]
+        if query.aggregate == "sum":
+            return str(sum(values, Decimal(0)))
+        if not values:
+            return None
+        if query.aggregate == "avg":
+            return str(sum(values, Decimal(0)) / len(values))
+        return str((min if query.aggregate == "min" else max)(values))
+
+    result = {
+        "rows": [serialize(actor, row, cloud, record_type=typ) for row in matched[: query.limit]],
+        "total": len(matched),
+        "truncated": len(matched) > query.limit,
+        "value": aggregate(matched),
+    }
+    if query.period:
+        result.update(
+            period_start=start.isoformat() if start else None, period_end=end.isoformat() if end else None
+        )
+    if query.compare:
+        previous_start, previous_end = previous_bounds(query.period.kind, start, end)
+        result["previous_value"] = aggregate(
+            [row for row in filtered if in_period(row, previous_start, previous_end)]
+        )
+    if query.group_by:
+        group = query.group_by
+        buckets, labels = {}, {}
+        for row in matched:
+            raw = row.body["data"].get(group.field)
+            if group.bucket:
+                day = day_value(row, group.field)
+                key = bucket_start(day, group.bucket).isoformat() if day else "null"
+                label = key if day else ""
+            else:
+                key, label = json.dumps(raw, ensure_ascii=False), str(raw) if raw is not None else ""
+            buckets.setdefault(key, []).append(row)
+            labels[key] = label
+        if group.bucket:
+            actual = [date.fromisoformat(key) for key in buckets if key != "null"]
+            lower = start or (min(actual) if actual else None)
+            upper = end or (next_bucket(max(actual), group.bucket) if actual else None)
+            if lower:
+                day = bucket_start(lower, group.bucket)
+                filled = 0
+                while day < upper:
+                    filled += 1
+                    if filled > 4096:
+                        fail(
+                            "query_budget",
+                            "Date grouping exceeds 4,096 buckets; select a shorter period or larger bucket",
+                            422,
+                        )
+                    key = day.isoformat()
+                    buckets.setdefault(key, [])
+                    labels[key] = key
+                    following = next_bucket(day, group.bucket)
+                    if following <= day:
+                        break
+                    day = following
+            ordered = sorted(buckets)
+        else:
+            ordered = sorted(buckets, key=lambda key: (-(Decimal(str(aggregate(buckets[key]) or 0))), key))
+        groups = [
+            {"key": key, "label": labels[key], "value": aggregate(buckets[key]), "count": len(buckets[key])}
+            for key in ordered
+        ]
+        if not group.bucket and len(groups) > group.top:
+            folded = [row for key in ordered[group.top :] for row in buckets[key]]
+            groups = groups[: group.top]
+            if group.others:
+                groups.append(
+                    {"key": "__other__", "label": "Other", "value": aggregate(folded), "count": len(folded)}
+                )
+        result["groups"] = groups
+        # Keep the earlier wire shape readable by an already-open old client.
+        if group.bucket == "day":
+            result["series"] = [
+                {"date": item["key"], "value": item["value"], "count": item["count"]}
+                for item in groups
+                if item["key"] != "null"
+            ]
+    return result

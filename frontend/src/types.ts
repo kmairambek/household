@@ -1,0 +1,193 @@
+export type FieldDef = {
+  key: string;
+  label: string;
+  kind:
+    "text" | "number" | "money" | "date" | "datetime" | "boolean" | "choice";
+  required: boolean;
+  options: string[];
+  read: string;
+  sealed: boolean;
+  hidden?: boolean;
+};
+export type TypeDef = {
+  label: string;
+  plural: string;
+  title_field: string;
+  fields: FieldDef[];
+  policy: { read: string; write: string; sealed: boolean };
+};
+export type Component = {
+  key: string;
+  kind:
+    | "table"
+    | "cards"
+    | "form"
+    | "metric"
+    | "text"
+    | "agenda"
+    | "chart"
+    | "list"
+    | "daily_totals";
+  chart?: {
+    type: "bar" | "line" | "area" | "donut" | "progress";
+    target?: string | number | null;
+    show_values?: boolean;
+  } | null;
+  rail?: string | null;
+  compare?: boolean;
+  date_mode?: "date" | "yearly";
+  title: string;
+  type_key: string | null;
+  query_key: string | null;
+  fields: string[];
+  text: string;
+  span: "full" | "half" | "third";
+};
+export type PageDef = {
+  title: string;
+  description: string;
+  icon?: string | null;
+  components: Component[];
+  order: number;
+  policy?: {
+    read: "household" | "adults" | "private";
+    write: "household" | "adults" | "private";
+    sealed: boolean;
+  };
+};
+export type ReminderRule = {
+  label: string;
+  type_key: string;
+  date_field: string | null;
+  days_before: number;
+  schedule: "date" | "relative" | "weekly" | "yearly";
+  offset_days: number;
+  weekdays: number[];
+  recipients: "self" | "adults" | "household";
+  enabled: boolean;
+};
+export type Resource<T = Record<string, unknown>> = {
+  key: string;
+  kind: string;
+  body: T;
+  owner_id: number;
+  /** The household version that last changed this item. */
+  version?: number;
+};
+/** Sends one change. `seen` is the version the person was looking at, when a form was open a while. */
+export type Mutate = (
+  operations: unknown[],
+  summary: string,
+  seen?: number,
+) => Promise<void>;
+export type RecordBody = {
+  type_key: string;
+  data: Record<string, string | number | boolean | null>;
+  visibility: string;
+};
+export type RecordItem = Resource<RecordBody>;
+export type Receipt = {
+  can_undo?: boolean;
+  id: string;
+  version: number;
+  summary: string;
+  source: string;
+  operation_count: number;
+  created_at: string;
+  undo_of: string | null;
+};
+export type State = {
+  household: {
+    id: string;
+    name: string;
+    version: number;
+    cloud_enabled: boolean;
+    cloud_records_enabled?: boolean;
+    locale?: string;
+    timezone?: string;
+    currency?: string;
+  };
+  member: { id: number; name: string; role: string };
+  resources: Resource[];
+  agent: {
+    enabled: boolean;
+    provider: string;
+    model: string;
+    cloud: boolean;
+    disclosure: string;
+  };
+};
+export type QueryResult = {
+  groups?: {
+    key: string;
+    label: string;
+    value: string | number | null;
+    count: number;
+  }[];
+  previous_value?: string | number | null;
+  period_start?: string | null;
+  period_end?: string | null;
+  series?: { date: string; value: string; count: number }[];
+  rows: RecordItem[];
+  total: number;
+  truncated: boolean;
+  value: string | number | null;
+};
+export type Notice = {
+  id: number;
+  title: string;
+  due: string;
+  read: boolean;
+  created_at: string;
+  link?: string;
+  household_id?: string;
+  type_key?: string;
+  record_key?: string;
+  page_key?: string;
+};
+export type Account = {
+  telegram?: {
+    linked: boolean;
+    username: string;
+    notifications_enabled: boolean;
+    dm_ready: boolean;
+    bot_username: string;
+  };
+  user: { id: number; username: string; name: string; has_password?: boolean };
+  households: { id: string; name: string; role: string; member_id: number }[];
+  active_household_id: string | null;
+  config?: InstallationConfig;
+  preferences?: {
+    locale: string;
+    theme_scheme?: "inherit" | "light" | "dark" | "auto";
+  };
+  deleted_households?: {
+    id: string;
+    name: string;
+    deleted_at: string;
+    purge_at: string;
+    role: string;
+    member_id: number;
+  }[];
+  resolved_locale?: string;
+};
+export type HouseholdSettings = {
+  name: string;
+  cloud_enabled: boolean;
+  cloud_records_enabled?: boolean;
+  ai_provider: string;
+  ai_model: string;
+  locale?: string;
+  timezone?: string;
+  currency?: string;
+};
+
+export type InstallationConfig = {
+  locales: string[];
+  default_locale: string;
+  default_timezone: string;
+  default_currency: string;
+  passkeys_enabled: boolean;
+  passkey_origins?: string[];
+  telegram?: { enabled: boolean; bot_username: string; app_name: string };
+};

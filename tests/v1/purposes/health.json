@@ -1,0 +1,452 @@
+{
+  "purpose": "Health story",
+  "setup": [
+    {
+      "op": "schema.put_type",
+      "key": "vaccine",
+      "definition": {
+        "label": "Vaccine",
+        "plural": "Vaccines",
+        "title_field": "title",
+        "fields": [
+          {
+            "key": "title",
+            "label": "Title",
+            "kind": "text",
+            "required": true
+          },
+          {
+            "key": "given",
+            "label": "Given",
+            "kind": "date"
+          },
+          {
+            "key": "next_dose",
+            "label": "Next dose",
+            "kind": "date"
+          }
+        ],
+        "policy": {
+          "read": "adults",
+          "write": "adults"
+        }
+      }
+    },
+    {
+      "op": "schema.put_type",
+      "key": "measurement",
+      "definition": {
+        "label": "Measurement",
+        "plural": "Measurements",
+        "title_field": "title",
+        "fields": [
+          {
+            "key": "title",
+            "label": "Title",
+            "kind": "text",
+            "required": true
+          },
+          {
+            "key": "value",
+            "label": "Value",
+            "kind": "number"
+          },
+          {
+            "key": "measured",
+            "label": "Measured",
+            "kind": "datetime"
+          }
+        ],
+        "policy": {
+          "read": "adults",
+          "write": "adults"
+        }
+      }
+    },
+    {
+      "op": "records.create",
+      "key": "v1",
+      "type_key": "vaccine",
+      "data": {
+        "title": "Tetanus",
+        "given": "2026-01-10",
+        "next_dose": "2036-01-10"
+      }
+    }
+  ],
+  "needs": [
+    {
+      "id": "next_dose",
+      "want": "Be reminded before the next vaccine dose",
+      "operations": [
+        {
+          "op": "workflow.put",
+          "key": "dose",
+          "definition": {
+            "label": "Next dose",
+            "type_key": "vaccine",
+            "date_field": "next_dose",
+            "days_before": 14,
+            "recipients": "adults"
+          }
+        }
+      ]
+    },
+    {
+      "id": "trend",
+      "want": "See weight as a weekly line",
+      "operations": [
+        {
+          "op": "query.save",
+          "key": "q_weight",
+          "definition": {
+            "type_key": "measurement",
+            "aggregate": "avg",
+            "aggregate_field": "value",
+            "group_by": {
+              "field": "measured",
+              "bucket": "week"
+            }
+          }
+        },
+        {
+          "op": "ui.put_page",
+          "key": "health",
+          "definition": {
+            "title": "Health",
+            "components": [
+              {
+                "key": "trend",
+                "kind": "chart",
+                "title": "Weight",
+                "query_key": "q_weight",
+                "chart": {
+                  "type": "line"
+                }
+              }
+            ],
+            "policy": {
+              "read": "adults",
+              "write": "adults"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "private_entry",
+      "want": "Keep one entry visible only to me",
+      "operations": [
+        {
+          "op": "records.create",
+          "key": "v2",
+          "type_key": "vaccine",
+          "data": {
+            "title": "Private"
+          },
+          "visibility": "private"
+        }
+      ]
+    },
+    {
+      "id": "choose_who_sees",
+      "want": "Choose on the form who can see an entry",
+      "screen": "visibility"
+    },
+    {
+      "id": "patient",
+      "want": "Say who an entry is about, including a child without an account",
+      "operations": [
+        {
+          "op": "schema.put_type",
+          "key": "person",
+          "definition": {
+            "label": "Person",
+            "plural": "People",
+            "title_field": "title",
+            "fields": [
+              {
+                "key": "title",
+                "label": "Title",
+                "kind": "text",
+                "required": true
+              }
+            ]
+          }
+        },
+        {
+          "op": "schema.put_type",
+          "key": "vaccine",
+          "definition": {
+            "label": "Vaccine",
+            "plural": "Vaccines",
+            "title_field": "title",
+            "fields": [
+              {
+                "key": "title",
+                "label": "Title",
+                "kind": "text",
+                "required": true
+              },
+              {
+                "key": "given",
+                "label": "Given",
+                "kind": "date"
+              },
+              {
+                "key": "next_dose",
+                "label": "Next dose",
+                "kind": "date"
+              },
+              {
+                "key": "person",
+                "label": "Person",
+                "kind": "record",
+                "type_key": "person"
+              }
+            ],
+            "policy": {
+              "read": "adults",
+              "write": "adults"
+            }
+          }
+        }
+      ],
+      "gap": {
+        "run": 4,
+        "blocked_by": "fields.3.kind"
+      }
+    },
+    {
+      "id": "pain_scale",
+      "want": "Record pain from 0 to 10",
+      "operations": [
+        {
+          "op": "schema.put_type",
+          "key": "measurement",
+          "definition": {
+            "label": "Measurement",
+            "plural": "Measurements",
+            "title_field": "title",
+            "fields": [
+              {
+                "key": "title",
+                "label": "Title",
+                "kind": "text",
+                "required": true
+              },
+              {
+                "key": "value",
+                "label": "Value",
+                "kind": "number"
+              },
+              {
+                "key": "measured",
+                "label": "Measured",
+                "kind": "datetime"
+              },
+              {
+                "key": "pain",
+                "label": "Pain",
+                "kind": "number",
+                "min": 0,
+                "max": 10
+              }
+            ],
+            "policy": {
+              "read": "adults",
+              "write": "adults"
+            }
+          }
+        }
+      ],
+      "gap": {
+        "run": 4,
+        "blocked_by": "fields.3.min"
+      }
+    },
+    {
+      "id": "certificate",
+      "want": "Keep the certificate inside the vaccine entry",
+      "operations": [
+        {
+          "op": "schema.put_type",
+          "key": "vaccine",
+          "definition": {
+            "label": "Vaccine",
+            "plural": "Vaccines",
+            "title_field": "title",
+            "fields": [
+              {
+                "key": "title",
+                "label": "Title",
+                "kind": "text",
+                "required": true
+              },
+              {
+                "key": "given",
+                "label": "Given",
+                "kind": "date"
+              },
+              {
+                "key": "next_dose",
+                "label": "Next dose",
+                "kind": "date"
+              },
+              {
+                "key": "certificate",
+                "label": "Certificate",
+                "kind": "file",
+                "accept": [
+                  "image",
+                  "document"
+                ]
+              }
+            ],
+            "policy": {
+              "read": "adults",
+              "write": "adults"
+            }
+          }
+        }
+      ],
+      "gap": {
+        "run": 5,
+        "blocked_by": "fields.3.kind"
+      }
+    },
+    {
+      "id": "every_eight_hours",
+      "want": "Be reminded of medicine every 8 hours",
+      "operations": [
+        {
+          "op": "workflow.put",
+          "key": "pill",
+          "definition": {
+            "label": "Medicine",
+            "type_key": "measurement",
+            "date_field": "measured",
+            "schedule": "every",
+            "every": {
+              "count": 8,
+              "unit": "hour"
+            }
+          }
+        }
+      ],
+      "gap": {
+        "run": 6,
+        "blocked_by": "definition.schedule"
+      }
+    },
+    {
+      "id": "rename_field",
+      "want": "Correct a field's label later",
+      "operations": [
+        {
+          "op": "schema.put_type",
+          "key": "vaccine",
+          "definition": {
+            "label": "Vaccine",
+            "plural": "Vaccines",
+            "title_field": "title",
+            "fields": [
+              {
+                "key": "title",
+                "label": "Title",
+                "kind": "text",
+                "required": true
+              },
+              {
+                "key": "given",
+                "label": "Date given",
+                "kind": "date"
+              },
+              {
+                "key": "next_dose",
+                "label": "Next dose",
+                "kind": "date"
+              }
+            ],
+            "policy": {
+              "read": "adults",
+              "write": "adults"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "keep_unseen",
+      "want": "Rename the family page without losing a block that only its author can see",
+      "meanwhile": [
+        {
+          "op": "schema.put_type",
+          "key": "symptom",
+          "definition": {
+            "label": "Symptom",
+            "plural": "Symptoms",
+            "title_field": "title",
+            "fields": [
+              {
+                "key": "title",
+                "label": "Title",
+                "kind": "text"
+              }
+            ],
+            "policy": {
+              "read": "private",
+              "write": "private"
+            }
+          }
+        },
+        {
+          "op": "ui.put_page",
+          "key": "health",
+          "definition": {
+            "title": "Health",
+            "components": [
+              {
+                "key": "mine",
+                "kind": "list",
+                "title": "My symptoms",
+                "type_key": "symptom"
+              },
+              {
+                "key": "all",
+                "kind": "table",
+                "title": "Vaccines",
+                "type_key": "vaccine"
+              }
+            ]
+          }
+        }
+      ],
+      "reread": true,
+      "operations": [
+        {
+          "op": "ui.put_page",
+          "key": "health",
+          "definition": {
+            "title": "Family health",
+            "components": [
+              {
+                "key": "all",
+                "kind": "table",
+                "title": "Vaccines",
+                "type_key": "vaccine"
+              }
+            ]
+          }
+        }
+      ],
+      "keeps": {
+        "page": "health",
+        "components": [
+          "mine",
+          "all"
+        ]
+      }
+    }
+  ]
+}

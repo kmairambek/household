@@ -1,0 +1,148 @@
+{
+  "key": "birthdays",
+  "icon": "cake",
+  "tags": [
+    "people"
+  ],
+  "label": {
+    "en": "Birthdays and contacts",
+    "ru": "Дни рождения и контакты"
+  },
+  "description": {
+    "en": "Contacts, upcoming birthdays and yearly reminders. February 29 uses February 28 in non-leap years.",
+    "ru": "Контакты, ближайшие дни рождения и ежегодные напоминания. В обычный год 29 февраля отмечается 28 февраля."
+  },
+  "operations": [
+    {
+      "op": "schema.put_type",
+      "key": "person",
+      "definition": {
+        "label": "$t:text.3",
+        "plural": "$t:text.4",
+        "title_field": "title",
+        "policy": {
+          "read": "household",
+          "write": "household"
+        },
+        "fields": [
+          {
+            "key": "title",
+            "label": "$t:text.5",
+            "kind": "text",
+            "required": true
+          },
+          {
+            "key": "birthday",
+            "label": "$t:text.0",
+            "kind": "date"
+          },
+          {
+            "key": "phone",
+            "label": "$t:text.1",
+            "kind": "text"
+          },
+          {
+            "key": "notes",
+            "label": "$t:text.2",
+            "kind": "text"
+          }
+        ]
+      }
+    },
+    {
+      "op": "ui.put_page",
+      "key": "birthdays",
+      "definition": {
+        "title": "$t:text.9",
+        "icon": "cake",
+        "description": "$t:text.10",
+        "policy": {
+          "read": "household",
+          "write": "adults"
+        },
+        "components": [
+          {
+            "key": "people",
+            "kind": "cards",
+            "title": "$t:text.6",
+            "type_key": "person"
+          },
+          {
+            "key": "agenda",
+            "kind": "agenda",
+            "title": "$t:text.7",
+            "type_key": "person",
+            "fields": [
+              "birthday",
+              "title"
+            ],
+            "date_mode": "yearly"
+          },
+          {
+            "key": "add_person",
+            "kind": "form",
+            "title": "$t:text.8",
+            "type_key": "person"
+          }
+        ]
+      }
+    },
+    {
+      "op": "workflow.put",
+      "key": "birthday_reminder",
+      "definition": {
+        "label": "$t:text.11",
+        "type_key": "person",
+        "recipients": "household",
+        "days_before": 7,
+        "date_field": "birthday",
+        "schedule": "yearly"
+      }
+    }
+  ],
+  "samples": [
+    {
+      "op": "records.create",
+      "key": "sample_person",
+      "type_key": "person",
+      "data": {
+        "title": "$t:text.12",
+        "birthday": "2000-09-10",
+        "phone": "",
+        "notes": ""
+      }
+    }
+  ],
+  "strings": {
+    "en": {
+      "text.0": "Birthday",
+      "text.1": "Phone",
+      "text.2": "Notes",
+      "text.3": "Person",
+      "text.4": "People",
+      "text.5": "Title",
+      "text.6": "Contacts",
+      "text.7": "Upcoming birthdays",
+      "text.8": "Add a contact",
+      "text.9": "Birthdays and contacts",
+      "text.10": "Contacts, upcoming birthdays and yearly reminders. February 29 uses February 28 in non-leap years.",
+      "text.11": "Birthday",
+      "text.12": "Sample contact"
+    },
+    "ru": {
+      "text.0": "День рождения",
+      "text.1": "Телефон",
+      "text.2": "Заметки",
+      "text.3": "Контакт",
+      "text.4": "Контакты",
+      "text.5": "Название",
+      "text.6": "Контакты",
+      "text.7": "Ближайшие дни рождения",
+      "text.8": "Добавить контакт",
+      "text.9": "Дни рождения и контакты",
+      "text.10": "Контакты, ближайшие дни рождения и ежегодные напоминания. В обычный год 29 февраля отмечается 28 февраля.",
+      "text.11": "День рождения",
+      "text.12": "Пример контакта"
+    }
+  }
+}

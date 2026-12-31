@@ -1,0 +1,14 @@
+{"id": 1, "locale": "en", "page": "home", "request": "Could you keep a log of our dog's vet visits? I want the date, the reason and what it cost.", "kinds": ["date", "text", "money"]}
+{"id": 2, "locale": "ru", "request": "Нужно где-то хранить рецепты: название, ингредиенты и время приготовления в минутах.", "kinds": ["text", "text", "number"]}
+{"id": 3, "locale": "en", "request": "I'd like a reading diary for my daughter with the book, pages read and the day.", "kinds": ["text", "number", "date"]}
+{"id": 4, "locale": "ru", "page": "home", "request": "Помоги вести учёт показаний счётчиков: счётчик, показание, дата.", "kinds": ["text", "number", "date"]}
+{"id": 5, "locale": "en", "page": "home", "request": "Start a wine cellar with name, vintage, region and how many bottles are left.", "kinds": ["text", "text", "number", "number"]}
+{"id": 6, "locale": "ru", "request": "Давай записывать тренировки: дата, упражнение, вес и повторения.", "kinds": ["text", "date", "number", "number"]}
+{"id": 7, "locale": "en", "request": "We want to remember gift ideas: person, idea, price and whether it's bought.", "kinds": ["text", "text", "money", "boolean"]}
+{"id": 8, "locale": "en", "page": "home", "seed": true, "request": "Set up a place for the board games we own, with the number of players and play time in minutes.", "kinds": ["text", "number", "number"]}
+{"id": 9, "locale": "en", "request": "How many films did we watch last year?", "expect": "nothing"}
+{"id": 10, "locale": "ru", "page": "home", "request": "Что ты умеешь?", "expect": "nothing"}
+{"id": 11, "locale": "en", "seed": true, "request": "Create a list of films with a title and a year.", "expect": "nothing"}
+{"id": 12, "locale": "en", "seed": true, "page": "home", "request": "What did we watch in May?", "expect": "nothing"}
+{"id": 13, "locale": "ru", "request": "Спасибо, всё понятно.", "expect": "nothing"}
+{"id": 14, "locale": "en", "request": "Is it possible to store photos here?", "expect": "nothing"}
