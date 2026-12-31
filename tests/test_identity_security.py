@@ -5,12 +5,13 @@ import pytest
 from django.core.exceptions import ImproperlyConfigured
 from django.test import RequestFactory
 from django.utils import timezone
+from django_bolt.responses import JSON as JSONResponse
 from test_accounts import request_for
 
 from config.environment import env_bool, env_list
 from household import auth_security, db
 from household.accounts import create_household
-from household.api import session
+from household.api import APIBoundary, session
 from household.auth_security import client_ip, login_budget, password_budget, registration_budget
 from household.kernel import KernelError
 from household.localization import resolve_locale, validate_currency, validate_locale, validate_timezone
@@ -71,6 +72,41 @@ def test_username_attack_cannot_block_other_client_or_password_change(owner, mon
     password_budget(authenticated, owner.user)
     registration_budget(attacker)
     assert LoginThrottle.objects.count() == 4
+
+
+def test_a_sign_in_that_clears_the_counter_does_not_break_somebody_elses(owner, monkeypatch):
+    request = RequestFactory().post("/", REMOTE_ADDR="203.0.113.1")
+    reserve, rows = LoginThrottle.objects.get_or_create, []
+
+    def cleared_in_between(**values):
+        rows.append(reserve(**values))
+        if len(rows) == 1:
+            LoginThrottle.objects.all().delete()
+        return rows[-1]
+
+    monkeypatch.setattr(LoginThrottle.objects, "get_or_create", cleared_in_between)
+    key = registration_budget(request)
+    assert len(rows) == 2 and LoginThrottle.objects.get(pk=key).attempts == 1
+
+
+@pytest.mark.parametrize(
+    ("path", "size", "status"),
+    [
+        ("/api/data/import", 4_500_000, 200),
+        ("/api/data/import", 8 * 1024 * 1024 + 1, 413),
+        ("/api/data/export", 262_145, 413),
+    ],
+)
+def test_only_a_file_to_import_may_be_large(settings, path, size, status):
+    settings.DATA_UPLOAD_MAX_MEMORY_SIZE = (
+        None  # Of the test request only; the server hands over plain bytes.
+    )
+
+    async def answer(_):
+        return JSONResponse({})
+
+    request = RequestFactory().post(path, b"x" * size, content_type="application/json")
+    assert asyncio.run(APIBoundary(answer)(request)).status_code == status
 
 
 def test_backoff_denials_do_not_extend_delay_and_delay_is_bounded(owner, monkeypatch):

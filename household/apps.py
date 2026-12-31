@@ -9,5 +9,6 @@ class HouseholdConfig(AppConfig):
         from . import (
             attachment_models,  # noqa: F401
             integration_events,  # noqa: F401
+            query_sql,  # noqa: F401  Its functions are added to every new SQLite connection.
             telegram_events,  # noqa: F401
         )

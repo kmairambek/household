@@ -368,10 +368,14 @@
         "limit": 100,
         "offset": 200
       },
-      "gap": {
-        "run": 9,
-        "blocked_by": "offset"
-      }
+      "rows": {
+        "type_key": "film",
+        "count": 250,
+        "data": {
+          "title": "Film"
+        }
+      },
+      "screen": "offset"
     },
     {
       "id": "save_together",

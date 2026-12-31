@@ -418,10 +418,6 @@
         "type_key": "expense",
         "aggregate": "sum",
         "aggregate_field": "amount"
-      },
-      "gap": {
-        "run": 9,
-        "blocked_by": "query_budget"
       }
     },
     {

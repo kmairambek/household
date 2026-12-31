@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+**Years of entries.** Totals, groups, search and filters now cover everything you saved, not the first 2,000
+entries, and a household can hold 100,000. Lists, tables, cards and galleries have **Show more**.
+
+**Large files.** Export a whole collection as CSV, however long. Import up to 5,000 rows at once; one
+**Undo** takes the whole file back. The first line of a file holds the names of the fields as you see them.
+If something of yours reads these files, note that it held internal keys before.
+
+**Fixed:** two people signing up at the same moment could see an error.
+
 **One sentence, one finished space.** "Track our vaccines and remind us a week before the next dose" becomes
 a collection, its page and its reminder in one change and one step to undo. A new space can now use every
 kind of field and every kind of block, including charts, a calendar and a gallery.

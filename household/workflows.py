@@ -26,6 +26,9 @@ from .kernel import (
 from .models import Household, Member, Notification
 from .repeats import moment_of, turn
 
+# One rule makes at most this many reminders in a day, so an imported file cannot flood a family.
+MOST_DUE = 2000
+
 
 def local_today(household):
     return timezone.now().astimezone(ZoneInfo(household.timezone)).date()
@@ -93,7 +96,7 @@ def yearly_date(value, year):
 def scheduled_records(actor, body, today):
     records = resources(actor).filter(kind="record", archived=False, body__type_key=body["type_key"])
     if body.get("schedule", "date") == "weekly":
-        return records.order_by("id")[:2000] if today.weekday() in body["weekdays"] else []
+        return records.order_by("-id")[:MOST_DUE] if today.weekday() in body["weekdays"] else []
     if body.get("schedule") == "yearly":
         end = today + timedelta(days=body["days_before"])
         start_md, end_md = today.strftime("%m-%d"), end.strftime("%m-%d")
@@ -112,7 +115,7 @@ def scheduled_records(actor, body, today):
                 )
             )
             .filter(selected)
-            .order_by("id")[:2000]
+            .order_by("-id")[:MOST_DUE]
         )
         return [row for row in candidates if today <= occurrence_for(body, row, today) <= end]
     offset = timedelta(days=body.get("offset_days", 0))
@@ -127,7 +130,7 @@ def scheduled_records(actor, body, today):
             )
         )
         .filter(reminder_date__gte=start.isoformat(), reminder_date__lte=end.isoformat())
-        .order_by("id")[:2000]
+        .order_by("-id")[:MOST_DUE]
     )
 
 
@@ -156,9 +159,10 @@ def repeating_records(actor, body, zone, now):
         return [(row, turn_for(body, row, zone, now)) for row in newest_first(records, body)]
     found = []
     yesterday = (now.astimezone(zone).date() - timedelta(days=1)).isoformat()
-    for row in records.filter(reminder_date__lt=(latest + timedelta(days=1)).isoformat()).order_by("id")[
-        :2000
-    ]:
+    waiting = records.filter(reminder_date__lt=(latest + timedelta(days=1)).isoformat()).order_by("-id")
+    for row in waiting.iterator(chunk_size=500):
+        if len(found) == MOST_DUE:
+            break
         end = row.body["data"].get(every["until_field"]) if every["until_field"] else None
         # A new rule says nothing about what ended long ago.
         if not (end and end < yesterday) and (due := turn_for(body, row, zone, now)):

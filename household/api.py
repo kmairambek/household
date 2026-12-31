@@ -18,7 +18,7 @@ from django_bolt.middleware import rate_limit
 from django_bolt.responses import JSON as JSONResponse
 from pydantic import Field, ValidationError
 
-from household_sdk.contracts import ChangeRequest, Contract, Key, Query, UndoRequest
+from household_sdk.contracts import ChangeRequest, Contract, Key, ReadQuery, UndoRequest
 
 from .agent import provider_info, run_turn
 from .auth_security import clear_budget, login_budget, registration_budget
@@ -54,6 +54,8 @@ class APIBoundary:
                     limit = 8 * 1024 * 1024
                 elif request.path.startswith("/api/files/uploads/") and request.path.endswith("/parts"):
                     limit = 5 * 1024 * 1024
+                elif request.path == "/api/data/import":
+                    limit = 8 * 1024 * 1024
                 if len(request.body) > limit:
                     fail("body_too_large", "Request body exceeds this endpoint's size limit", 413)
                 response = await self.get_response(request)
@@ -331,7 +333,7 @@ def apply(request: Request):
 @api.post("/api/query")
 @db_endpoint
 def query(request: Request):
-    data = Query.model_validate_json(request.body)
+    data = ReadQuery.model_validate_json(request.body)
     with transaction.atomic():
         _, actor = transaction_actor(actor_for(request))
         return query_rows(actor, data)

@@ -125,7 +125,28 @@ Use [the runbook](runbook.md) for backup, restore, upgrade, rollback, secret rot
 incidents. `HOUSEHOLD_AUTO_MIGRATE=false` lets the operator back up before applying schema
 changes. Never remove the data volume to rotate credentials or perform an upgrade.
 
-Existing limits remain deliberate: 200 operations per change, 2,000 candidate rows
-per type query, 10,000 resources per household, bounded assistant turns and attachment quotas.
-See [security](security.md) for the boundaries. Check your own bot, hostname and phones after
+Limits are deliberate: 200 operations per change, 100,000 saved items per household, 5,000 rows per
+imported file, five seconds per database statement, bounded assistant turns and attachment quotas.
+See [security](security.md) for the boundaries.
+
+### How much fits
+
+Milliseconds on one laptop with PostgreSQL 17, measured by `scripts/benchmark_years.py` below the web
+server. Yours will differ; the last column shows how little ten times the entries costs.
+
+| Action | 10,000 entries | 90,000 entries |
+| --- | ---: | ---: |
+| Open the app | 6 | 17 |
+| First page of a collection | 13 | 74 |
+| Last page of a collection | 11 | 107 |
+| Filter by words | 18 | 132 |
+| Search every collection | 44 | 160 |
+| Total by month, all time | 40 | 221 |
+| Total by linked entry | 58 | 341 |
+| Save one entry | 12 | 25 |
+| Export everything to CSV | 344 | 2,422 |
+| Import 5,000 rows | 627 | 766 |
+| Undo that import | 1,764 | 1,816 |
+
+Check your own bot, hostname and phones after
 installing; automated tests cannot do that for you.

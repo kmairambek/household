@@ -158,7 +158,8 @@ def test_query_serialization_has_constant_database_queries(owner, django_assert_
             key=f"extra_{i}",
             body={"type_key": "grocery", "visibility": "household", "data": {"title": f"Item {i}"}},
         )
-    with django_assert_num_queries(2):
+    # The collection, the totals, which entries, and those entries: the same four for any number of them.
+    with django_assert_num_queries(4):
         result = query_rows(owner, Query(type_key="grocery", limit=200))
     assert result["total"] == 102
 

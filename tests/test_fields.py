@@ -14,7 +14,8 @@ from household.configuration import archived_items
 from household.data_tools import ImportInput, export_rows, import_rows, record_detail, search_rows
 from household.kernel import KernelError, describe, query_rows, undo
 from household.models import Household, Resource
-from household.references import UNSEEN, member_key, say_names
+from household.query_sql import UNSEEN
+from household.references import member_key, say_names
 from household_sdk.contracts import FieldDef, Query, TypeDef, UndoRequest
 
 TITLE = {"key": "title", "label": "Title", "kind": "text", "required": True}
@@ -354,14 +355,14 @@ def test_csv_uses_names_both_ways(owner, shelf):
     load(text, "csv-with-names")
     rows = list(csv.DictReader(io.StringIO(export_rows(owner, "thing")["csv"])))
     assert rows[0] == {
-        "title": "Lamp",
-        "tags": "old, two words",
-        "link": "https://example.org/",
-        "member": "Robin",
-        "record": "Loft",
-        "number": "3",
+        "Title": "Lamp",
+        "Tags": "old, two words",
+        "Link": "https://example.org/",
+        "Member": "Robin",
+        "Record": "Loft",
+        "Number": "3",
     }
-    assert rows[1]["record"] == "'=SUM(A1)"
+    assert rows[1]["Record"] == "'=SUM(A1)"
     assert refused("no_match", load, "title,record\nX,Nowhere", "csv-unknown").params["name"] == "Nowhere"
     apply(owner, [entry("place", "loft_2", "loft")])
     refused("several_matches", load, "title,record\nX,Loft", "csv-several")

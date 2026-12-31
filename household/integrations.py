@@ -21,7 +21,7 @@ from django_bolt import Request
 from django_bolt.middleware import rate_limit
 from pydantic import Field
 
-from household_sdk.contracts import ChangeRequest, Contract, Query, UndoRequest
+from household_sdk.contracts import ChangeRequest, Contract, ReadQuery, UndoRequest
 
 from .integration_models import Webhook, WebhookDelivery
 from .kernel import describe, execute, fail, query_rows, transaction_actor, undo
@@ -236,7 +236,7 @@ def register_integration_routes(api, db_endpoint):
     def integration_query(request: Request):
         actor = token_actor(request.headers.get("authorization", ""), "read")
         _, actor = transaction_actor(actor)
-        return query_rows(actor, Query.model_validate_json(request.body))
+        return query_rows(actor, ReadQuery.model_validate_json(request.body))
 
     @api.post("/api/integration/v1/changes")
     @csrf_exempt

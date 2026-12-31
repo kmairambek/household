@@ -19,7 +19,7 @@ from django_bolt import Request
 from django_bolt.responses import StreamingResponse
 from pydantic import Field
 
-from household_sdk.contracts import Contract, Query
+from household_sdk.contracts import Contract
 
 from .accounts import (
     account_snapshot,
@@ -31,7 +31,7 @@ from .attachment_models import FileObject, FileUpload
 from .auth_security import clear_budget, password_budget
 from .cloud import forget_member, sent_by, shown
 from .integration_models import Webhook, WebhookDelivery
-from .kernel import describe, fail, query_rows, receipt, transaction_actor
+from .kernel import describe, fail, get_resource, receipt, transaction_actor
 from .models import (
     AgentTurn,
     APIToken,
@@ -48,6 +48,7 @@ from .models import (
     UserPreference,
 )
 from .observability import log_event
+from .queries import entry_batches
 from .storage import incoming_path, remove_file
 
 RETENTION = timedelta(days=7)
@@ -258,10 +259,15 @@ def export_documents(actor):
         first = False
         yield from encoder.iterencode(item["key"])
         yield ":"
-        # Internal export reads the full existing 2,000-candidate interpreter
-        # budget. Public queries retain their 200-row response cap.
-        query = Query(type_key=item["key"]).model_copy(update={"limit": 2000})
-        yield from encoder.iterencode(query_rows(actor, query))
+        yield '{"rows":['
+        total = 0
+        for batch in entry_batches(actor, get_resource(actor, "type", item["key"])):
+            for row in batch:
+                if total:
+                    yield ","
+                total += 1
+                yield from encoder.iterencode(row)
+        yield f'],"total":{total}}}'
     yield '},"receipts":['
     for index, change in enumerate(
         ChangeSet.objects.filter(household_id=actor.household_id, actor=actor)

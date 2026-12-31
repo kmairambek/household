@@ -1,12 +1,13 @@
-"""Bounded, viewer-authorized dashboard query interpreter (grammar 1.1)."""
+"""What a query means: who may ask it, its periods and groups. The entries are read with typed SQL."""
 
 import json
-from datetime import date, datetime, timedelta
+from datetime import date, timedelta
 from decimal import Decimal
 from zoneinfo import ZoneInfo
 
-from django.db.models import Q
 from django.utils import timezone
+
+from .query_sql import TABLE, UNSEEN, Entries, Sql, either, every, fetch, home, joined, number, sql
 
 
 def shift_month(day, months):
@@ -155,266 +156,342 @@ def validate_query(actor, query):
     return typ
 
 
-def visible_entries(actor, type_key):
-    from .kernel import adult, fail, resources
-
-    visibility = Q(body__visibility="household") | Q(owner=actor, body__visibility="private")
-    if adult(actor):
-        visibility |= Q(body__visibility="adults")
-    found = list(
-        resources(actor)
-        .filter(kind="record", archived=False, body__type_key=type_key)
-        .filter(visibility)
-        .order_by("id")[:2001]
-    )
-    if len(found) > 2000:
-        fail("query_budget", "This type exceeds the v1 query budget of 2,000 visible records", 422)
-    return found
+def filters_of(db, fields, names, where):
+    return [condition(db, fields[pred.field], pred, names.get(pred.field, {})) for pred in where]
 
 
-def entries_with_text(actor, typ, text, limit):
-    """Entries where any shown value this person may read contains the text, matching titles first."""
-    from .attachments import file_names
-    from .kernel import field_visible, serialize
-    from .references import add_titles, choices
+def condition(db, field, pred, names):
+    """One comparison. An empty value equals only an empty value, and is never smaller or larger."""
+    kind, column, values = field["kind"], Sql(f"e.v_{field['key']}"), pred.value
+    empty = sql("{c} IS NULL", c=column)
+    if pred.op == "is_empty":
+        blank = sql("{c} = ''", c=column) if kind in ("text", "choice", "link") else None
+        found = either([empty, blank] if blank else [empty])
+        return sql("NOT ({f})", f=found) if values is False else found
+    if kind == "tags":
+        wanted = values if pred.op == "in" else [values]
+        named = [db.fold(Sql("%s", tag.strip())) for tag in wanted if tag]
+        tests = [empty] if len(named) < len(wanted) else []
+        if named:
+            tests.append(
+                sql(
+                    "EXISTS (SELECT 1 FROM {items} WHERE {tag} IN ({named}))",
+                    items=db.items(column),
+                    tag=db.fold(Sql("x.value")),
+                    named=joined(", ", named),
+                )
+            )
+        return sql("NOT ({f})", f=either(tests)) if pred.op == "ne" else either(tests)
+    if kind == "record" and pred.op == "contains":
+        part = values.casefold()
+        return db.among(column, [key for key, name in names.items() if part in name.casefold()])
+    if pred.op == "contains":
+        text = db.fold(Sql("%s", values))
+        return sql(db.contains, a=db.fold(column), b=text)
+    if pred.op == "in":
+        given = [db.given(value, kind) for value in values if value is not None]
+        tests = [empty] if len(given) < len(values) else []
+        if given:
+            tests.append(sql("{c} IN ({given})", c=column, given=joined(", ", given)))
+        return either(tests)
+    if values is None:
+        return {"eq": empty, "ne": sql("NOT ({e})", e=empty)}.get(pred.op, Sql("1 = 0"))
+    given = db.given(values, kind)
+    if pred.op == "ne":
+        return sql("({c} IS NULL OR {c2} <> {v})", c=column, c2=column, v=given)
+    sign = {"eq": "=", "lt": "<", "lte": "<=", "gt": ">", "gte": ">="}[pred.op]
+    return sql(f"{{c}} {sign} {{v}}", c=column, v=given)
 
-    wanted, title = text.casefold(), typ.body["title_field"]
-    fields = [
-        field
-        for field in sorted(typ.body["fields"], key=lambda f: f["key"] != title)
-        if field["kind"] in ("text", "choice", "tags", "link", "member", "record", "file")
-        and not field.get("hidden")
-    ]
-    names = {f["key"]: choices(actor, f) for f in fields if f["kind"] in ("member", "record")}
 
-    rows = visible_entries(actor, typ.key)
-    files = file_names(actor, fields, rows)
+class Measure:
+    """How many entries, how many of them have an amount, and their total, smallest or largest one."""
 
-    def written(field, value):
-        if field["key"] in names:
-            return names[field["key"]].get(value, "")
-        if field["kind"] == "file":
-            value = [files.get(key, "") for key in value]
-        return "\n".join(value) if isinstance(value, list) else value
+    def __init__(self, aggregate, rows=0, amounts=0, amount=None):
+        self.aggregate, self.rows, self.amounts, self.amount = aggregate, rows, amounts, number(amount)
 
-    found = []
-    for row in rows:
-        for field in fields:
-            value = row.body["data"].get(field["key"])
-            if value is None or not field_visible(actor, field, row.owner_id):
-                continue
-            if wanted in written(field, value).casefold():
-                found.append((field["key"], row))
-                break
-    found.sort(key=lambda item: item[0] != title)
-    shown = [serialize(actor, row, record_type=typ) for _, row in found[:limit]]
-    matched = [key for key, _ in found[:limit]]
-    return list(zip(matched, add_titles(actor, typ, shown), strict=True)), len(found) > limit
+    @staticmethod
+    def columns(db, aggregate, when=None):
+        """The three columns of a statement over `m` that make one measure."""
+        kind = {"min": "min", "max": "max"}.get(aggregate, "sum")
+        numeric = aggregate not in (None, "count")
+        columns = ["count(*)", "count(m.a)" if numeric else "0", db.totals[kind] if numeric else "NULL"]
+        if when is None:
+            return Sql(", ".join(columns))
+        chosen = [sql(f"{c} FILTER (WHERE {{when}})", when=when) if "(" in c else Sql(c) for c in columns]
+        return joined(", ", chosen)
+
+    def __add__(self, other):
+        amounts = [m.amount for m in (self, other) if m.amount is not None]
+        merge = {"min": min, "max": max}.get(self.aggregate, sum)
+        amount = merge(amounts) if amounts else None
+        return Measure(self.aggregate, self.rows + other.rows, self.amounts + other.amounts, amount)
+
+    @property
+    def value(self):
+        if self.aggregate == "count":
+            return self.rows
+        if self.aggregate is None:
+            return None
+        if self.aggregate == "sum":
+            return str(self.amount if self.amount is not None else Decimal(0))
+        if self.amount is None:
+            return None
+        return str(self.amount / self.amounts if self.aggregate == "avg" else self.amount)
 
 
-def query_rows(actor, query, cloud=False):
-    from .kernel import fail, field_visible, readable, serialize
-    from .references import UNSEEN, add_titles, choices
+def prepared(actor, query, cloud=False):
+    """Check the query for this person and describe its entries as SQL."""
+    from .kernel import fail, field_visible, readable
+    from .references import choices
 
     typ = validate_query(actor, query)
     if not readable(actor, typ, cloud):
         fail("forbidden", "This type cannot be disclosed to the provider", 403)
     fields = {field["key"]: field for field in typ.body["fields"]}
-    if any(not field_visible(actor, fields[key], typ.owner_id, cloud) for key in query_fields(query)):
+    used = sorted(query_fields(query))
+    if any(not field_visible(actor, fields[key], typ.owner_id, cloud) for key in used):
         fail("forbidden", "Query references a sealed field", 403)
-    candidates = visible_entries(actor, query.type_key)
-    zone = ZoneInfo(actor.household.timezone)
     # What this person calls the people and entries this query compares, sorts or groups by.
-    names = {
-        key: choices(actor, fields[key], cloud)
-        for key in query_fields(query)
-        if fields[key]["kind"] in ("record", "member")
-    }
+    names = {key: choices(actor, fields[key], cloud) for key in used if fields[key]["kind"] in LINKED}
+    entries = Entries(actor, query.type_key, actor.household.timezone)
+    for key in used:
+        entries.field(fields[key], names.get(key))
+    if query.aggregate_field:
+        entries.add("a", entries.db.amount(query.aggregate_field))
+    if query.period:
+        dated = fields[query.period.field]
+        entries.add("p", entries.db.day(dated["key"], dated["kind"], entries.zone))
+    if query.group_by:
+        grouped = fields[query.group_by.field]
+        if query.group_by.bucket:
+            entries.add("g", entries.db.day(grouped["key"], grouped["kind"], entries.zone))
+    return typ, fields, names, entries, filters_of(entries.db, fields, names, query.where)
 
-    def value_of(row, key):
-        value = row.body["data"].get(key)
-        unseen = fields[key]["kind"] == "record" and value is not None and value not in names[key]
-        return UNSEEN if unseen else value
 
-    def day_value(row, key):
-        value = row.body["data"].get(key)
-        if value in (None, ""):
-            return None
-        return (
-            datetime.fromisoformat(value).astimezone(zone).date()
-            if fields[key]["kind"] == "datetime"
-            else date.fromisoformat(value)
-        )
+LINKED = ("record", "member")
 
-    def normalized(key, value):
-        if value is None:
-            return None
-        if fields[key]["kind"] == "datetime":
-            return datetime.fromisoformat(value)
-        return Decimal(str(value)) if fields[key]["kind"] in ("money", "number") else value
 
-    def sortable(key, value):
-        kind = fields[key]["kind"]
-        if kind in ("record", "member"):
-            return names[key].get(value, "").casefold(), value
-        return [tag.casefold() for tag in value] if kind == "tags" else normalized(key, value)
+def in_days(start, end):
+    if start is None:
+        return Sql("1 = 1")
+    return Sql("m.p >= %s AND m.p < %s", start.isoformat(), end.isoformat())
 
-    def matches(row):
-        for pred in query.where:
-            kind = fields[pred.field]["kind"]
-            raw = value_of(row, pred.field)
-            a = normalized(pred.field, raw)
-            if pred.op == "is_empty":
-                ok = (raw in (None, "")) == (pred.value is not False)
-            elif kind == "tags":
-                wanted = pred.value if pred.op == "in" else [pred.value]
-                found = {tag.casefold() for tag in raw or [None] if tag} or {None}
-                ok = any((w.strip().casefold() if w else None) in found for w in wanted) != (pred.op == "ne")
-            elif kind == "record" and pred.op == "contains":
-                ok = pred.value.casefold() in names[pred.field].get(raw, "").casefold()
-            elif pred.op == "in":
-                ok = a in [normalized(pred.field, value) for value in pred.value]
-            else:
-                b = normalized(pred.field, pred.value)
-                if pred.op == "eq":
-                    ok = a == b
-                elif pred.op == "ne":
-                    ok = a != b
-                elif a is None or b is None:
-                    ok = False
-                elif pred.op == "contains":
-                    ok = b.casefold() in a.casefold()
-                else:
-                    ok = {
-                        "lt": lambda: a < b,
-                        "lte": lambda: a <= b,
-                        "gt": lambda: a > b,
-                        "gte": lambda: a >= b,
-                    }[pred.op]()
-            if not ok:
-                return False
-        return True
 
-    filtered = [row for row in candidates if matches(row)]
-    start, end = (
-        period_bounds(query.period.kind, timezone.localdate(timezone=zone)) if query.period else (None, None)
+def in_order(db, fields, query):
+    """Missing values always go last, in either direction, and equal ones keep the order they were added in."""
+    if not query.order_by:
+        return Sql("m.id")
+    key, kind = query.order_by, fields[query.order_by]["kind"]
+    column = Sql(f"m.v_{key}")
+    by = Sql(f"m.place_{key}") if kind in LINKED else db.order_of_tags(column) if kind == "tags" else column
+    direction = "DESC" if query.descending else "ASC"
+    return sql(f"CASE WHEN {{c}} IS NULL THEN 1 ELSE 0 END, {{by}} {direction}, m.id", c=column, by=by)
+
+
+def query_rows(actor, query, cloud=False):
+    from .references import add_titles
+
+    typ, fields, names, entries, where = prepared(actor, query, cloud)
+    db = entries.db
+    today = timezone.localdate(timezone=ZoneInfo(actor.household.timezone))
+    start, end = period_bounds(query.period.kind, today) if query.period else (None, None)
+    now = in_days(start, end)
+    base = sql(
+        "WITH {entries}, m AS (SELECT * FROM entries e WHERE {where})",
+        entries=entries.step(),
+        where=every(where),
     )
 
-    def in_period(row, lower, upper):
-        if lower is None:
-            return True
-        day = day_value(row, query.period.field)
-        return day is not None and lower <= day < upper
+    def over(what, when=now, also=None, each="", rest=Sql("")):
+        """Read from the entries this query matches, in its period unless `when` says otherwise."""
+        when = every([when, also]) if also else when
+        parts = {"base": base, "what": what, "when": when, "rest": rest}
+        return fetch(sql("{base} SELECT {what} FROM m " + each + " WHERE {when} {rest}", **parts))
 
-    matched = [row for row in filtered if in_period(row, start, end)]
-    if query.order_by:
-        key = query.order_by
-        # Missing values always go last, in either direction.
-        present = [row for row in matched if row.body["data"].get(key) is not None]
-        present.sort(key=lambda row: sortable(key, value_of(row, key)), reverse=query.descending)
-        matched = present + [row for row in matched if row.body["data"].get(key) is None]
-
-    def aggregate(rows):
-        if query.aggregate == "count":
-            return len(rows)
-        if query.aggregate is None:
-            return None
-        values = [
-            Decimal(str(row.body["data"][query.aggregate_field]))
-            for row in rows
-            if row.body["data"].get(query.aggregate_field) is not None
-        ]
-        if query.aggregate == "sum":
-            return str(sum(values, Decimal(0)))
-        if not values:
-            return None
-        if query.aggregate == "avg":
-            return str(sum(values, Decimal(0)) / len(values))
-        return str((min if query.aggregate == "min" else max)(values))
-
+    measures = [Measure.columns(db, query.aggregate, now)]
+    if query.compare:
+        before = in_days(*previous_bounds(query.period.kind, start, end))
+        measures.append(Measure.columns(db, query.aggregate, before))
+    counted = over(joined(", ", measures), when=Sql("1 = 1"))[0]
+    total = Measure(query.aggregate, *counted[:3])
+    page = sql("ORDER BY {order} LIMIT %s OFFSET %s", order=in_order(db, fields, query))
+    offset = getattr(query, "offset", 0)  # Only a request to read has one.
+    page.params += [query.limit, offset]
+    ids = [row[0] for row in over(Sql("m.id"), rest=page)]
     result = {
-        "rows": add_titles(
-            actor,
-            typ,
-            [serialize(actor, row, cloud, record_type=typ) for row in matched[: query.limit]],
-            cloud,
-        ),
-        "total": len(matched),
-        "truncated": len(matched) > query.limit,
-        "value": aggregate(matched),
+        "rows": add_titles(actor, typ, loaded(actor, typ, ids, cloud), cloud),
+        "total": total.rows,
+        "truncated": total.rows > offset + query.limit,
+        "value": total.value,
     }
     if query.period:
         result.update(
             period_start=start.isoformat() if start else None, period_end=end.isoformat() if end else None
         )
     if query.compare:
-        previous_start, previous_end = previous_bounds(query.period.kind, start, end)
-        result["previous_value"] = aggregate(
-            [row for row in filtered if in_period(row, previous_start, previous_end)]
-        )
+        result["previous_value"] = Measure(query.aggregate, *counted[3:]).value
     if query.group_by:
-        group = query.group_by
-        buckets, labels = {}, {}
-        kind = fields[group.field]["kind"]
-        for row in matched:
-            raw = value_of(row, group.field)
-            if group.bucket:
-                day = day_value(row, group.field)
-                key = bucket_start(day, group.bucket).isoformat() if day else "null"
-                found = {key: bucket_label(key, group.bucket) if day else ""}
-            elif raw is None or raw == UNSEEN:
-                found = {raw or "null": ""}
-            elif kind == "tags":
-                # An entry counts once under each of its tags.
-                found = {json.dumps(tag.casefold(), ensure_ascii=False): tag for tag in raw}
-            else:
-                named = names[group.field].get(raw, "") if kind in ("member", "record") else str(raw)
-                found = {json.dumps(raw, ensure_ascii=False): named}
-            for key, label in found.items():
-                buckets.setdefault(key, []).append(row)
-                labels.setdefault(key, label)
-        if group.bucket:
-            actual = [date.fromisoformat(key) for key in buckets if key != "null"]
-            lower = start or (min(actual) if actual else None)
-            upper = end or (next_bucket(max(actual), group.bucket) if actual else None)
-            if lower:
-                day = bucket_start(lower, group.bucket)
-                filled = 0
-                while day < upper:
-                    filled += 1
-                    if filled > 4096:
-                        fail(
-                            "query_budget",
-                            "Date grouping exceeds 4,096 buckets; select a shorter period or larger bucket",
-                            422,
-                        )
-                    key = day.isoformat()
-                    buckets.setdefault(key, [])
-                    labels[key] = bucket_label(key, group.bucket)
-                    following = next_bucket(day, group.bucket)
-                    if following <= day:
-                        break
-                    day = following
-            ordered = sorted(buckets)
+        field = fields[query.group_by.field]
+        if query.group_by.bucket:
+            result["groups"] = by_date(db, query, over, start, end)
         else:
-            ordered = sorted(buckets, key=lambda key: (-(Decimal(str(aggregate(buckets[key]) or 0))), key))
-        groups = [
-            {"key": key, "label": labels[key], "value": aggregate(buckets[key]), "count": len(buckets[key])}
-            for key in ordered
-        ]
-        if not group.bucket and len(groups) > group.top:
-            folded = list({row.pk: row for key in ordered[group.top :] for row in buckets[key]}.values())
-            groups = groups[: group.top]
-            if group.others:
-                groups.append(
-                    {"key": "__other__", "label": "Other", "value": aggregate(folded), "count": len(folded)}
-                )
-        result["groups"] = groups
+            result["groups"] = by_value(db, query, over, field, names.get(field["key"], {}))
         # Keep the earlier wire shape readable by an already-open old client.
-        if group.bucket == "day":
+        if query.group_by.bucket == "day":
             result["series"] = [
                 {"date": item["key"], "value": item["value"], "count": item["count"]}
-                for item in groups
+                for item in result["groups"]
                 if item["key"] != "null"
             ]
     return result
+
+
+def loaded(actor, typ, ids, cloud=False):
+    """These entries as this person may see them, in the given order."""
+    from .kernel import resources, serialize
+
+    found = resources(actor).in_bulk(ids)
+    return [serialize(actor, found[pk], cloud, record_type=typ) for pk in ids]
+
+
+def bar(key, label, measure):
+    return {"key": key, "label": label, "value": measure.value, "count": measure.rows}
+
+
+def by_date(db, query, over, start, end):
+    from .kernel import fail
+
+    size, nothing, buckets = query.group_by.bucket, Measure(query.aggregate), {}
+    what = sql("m.g, {measure}", measure=Measure.columns(db, query.aggregate))
+    for day, *measured in over(what, rest=Sql("GROUP BY m.g")):
+        key = bucket_start(date.fromisoformat(day), size).isoformat() if day else "null"
+        buckets[key] = buckets.get(key, nothing) + Measure(query.aggregate, *measured)
+    actual = [date.fromisoformat(key) for key in buckets if key != "null"]
+    lower = start or (min(actual) if actual else None)
+    upper = end or (next_bucket(max(actual), size) if actual else None)
+    if lower:
+        day, filled = bucket_start(lower, size), 0
+        while day < upper:
+            filled += 1
+            if filled > 4096:
+                fail(
+                    "query_budget",
+                    "Date grouping exceeds 4,096 buckets; select a shorter period or larger bucket",
+                    422,
+                )
+            buckets.setdefault(day.isoformat(), nothing)
+            following = next_bucket(day, size)
+            if following <= day:
+                break
+            day = following
+    return [
+        bar(key, "" if key == "null" else bucket_label(key, size), buckets[key]) for key in sorted(buckets)
+    ]
+
+
+def by_value(db, query, over, field, names):
+    """The largest groups first. An entry counts once under each of its tags."""
+    group, kind = query.group_by, field["kind"]
+    measure, tags = Measure.columns(db, query.aggregate), kind == "tags"
+    # Links are grouped by their own column, which already hides what this person may not see.
+    column = Sql(f"m.v_{field['key']}")
+    value = db.fold(Sql("x.value")) if tags else column
+    label = Sql("min(x.value)") if tags else Sql("NULL")
+    what = sql("{value} AS k, {label}, {measure}", value=value, label=label, measure=measure)
+    each = sql(db.each, items=db.items(column)).text if tags else ""
+    found = {}
+    for raw, written, *measured in over(what, each=each, rest=Sql("GROUP BY 1")):
+        if kind == "boolean" and raw is not None:
+            raw = bool(raw)
+        hidden = raw is None or raw == UNSEEN
+        key = (raw or "null") if hidden else json.dumps(raw, ensure_ascii=False)
+        name = "" if hidden else written if tags else names.get(raw, "") if kind in LINKED else str(raw)
+        found[key] = (raw, name, Measure(query.aggregate, *measured))
+    order = sorted(found, key=lambda key: (-Decimal(str(found[key][2].value or 0)), key))
+    groups = [bar(key, found[key][1], found[key][2]) for key in order[: group.top]]
+    folded = order[group.top :]
+    if folded and group.others:
+        other = Measure(query.aggregate)
+        if tags:
+            # An entry with several of the smaller tags still counts once.
+            rest = [found[key][0] for key in folded]
+            chosen = db.among(db.fold(Sql("x.value")), [tag for tag in rest if tag is not None])
+            tests = [
+                sql("EXISTS (SELECT 1 FROM {items} WHERE {tag})", items=db.items(column), tag=chosen),
+                *([sql("{c} IS NULL", c=column)] if None in rest else []),
+            ]
+            other += Measure(query.aggregate, *over(measure, also=either(tests))[0])
+        else:
+            for key in folded:
+                other += found[key][2]
+        groups.append(bar("__other__", "Other", other))
+    return groups
+
+
+def entry_batches(actor, typ, size=500):
+    """Every entry of a collection this person may see, a few hundred at a time."""
+    from .references import add_titles
+
+    entries = Entries(actor, typ.key)
+    ids = [row[0] for row in fetch(sql("WITH {e} SELECT id FROM entries ORDER BY id", e=entries.step()))]
+    for start in range(0, len(ids), size):
+        yield add_titles(actor, typ, loaded(actor, typ, ids[start : start + size]))
+
+
+def entries_with_text(actor, typ, text, limit):
+    """Entries where any shown value this person may read contains the text, matching titles first."""
+    from .kernel import field_visible
+    from .references import add_titles, choices
+
+    title = typ.body["title_field"]
+    fields = [
+        field
+        for field in sorted(typ.body["fields"], key=lambda f: f["key"] != title)
+        if field["kind"] in ("text", "choice", "tags", "link", "member", "record", "file")
+        and not field.get("hidden")
+        and (field.get("read") == "private" or field_visible(actor, field, None))
+    ]
+    entries, tests, part = Entries(actor, typ.key), [], text.casefold()
+    db = entries.db
+
+    def holds(column):
+        return sql(db.contains, a=db.fold(column), b=db.fold(Sql("%s", text)))
+
+    for field in fields:
+        linked = field["kind"] in LINKED
+        entries.field({**field, "kind": "text"} if linked else field)
+        column = Sql(f"e.v_{field['key']}")
+        if linked:
+            named = choices(actor, field).items()
+            test = db.among(column, [key for key, name in named if part in name.casefold()])
+        elif field["kind"] == "tags":
+            test = sql("EXISTS (SELECT 1 FROM {i} WHERE {t})", i=db.items(column), t=holds(Sql("x.value")))
+        elif field["kind"] == "file":
+            test = sql(
+                f"EXISTS (SELECT 1 FROM {{i}} JOIN {TABLE} r ON r.key = x.value WHERE r.household_id = {{home}} "
+                "AND r.kind = 'attachment' AND NOT r.archived AND {t})",
+                i=db.items(column),
+                home=home(actor),
+                t=holds(Sql(db.top("filename"))),
+            )
+        else:
+            test = holds(column)
+        if field.get("read") == "private":
+            test = sql("{t} AND e.owner_id = {me}", t=test, me=Sql("%s", actor.pk))
+        tests.append(test)
+    if not tests:
+        return [], False
+    first = joined(" ", [sql(f"WHEN {{t}} THEN {place}", t=test) for place, test in enumerate(tests)])
+    found = fetch(
+        sql(
+            "WITH {e}, f AS (SELECT e.id, CASE {first} END AS place FROM entries e) "
+            "SELECT id, place FROM f WHERE place IS NOT NULL "
+            "ORDER BY CASE WHEN place = 0 THEN 0 ELSE 1 END, id LIMIT {limit}",
+            e=entries.step(),
+            first=first,
+            limit=Sql("%s", limit + 1),
+        )
+    )[: limit + 1]
+    rows = add_titles(actor, typ, loaded(actor, typ, [pk for pk, _ in found[:limit]]))
+    matched = [fields[place]["key"] for _, place in found[:limit]]
+    return list(zip(matched, rows, strict=True)), len(found) > limit

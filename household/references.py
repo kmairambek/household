@@ -10,8 +10,6 @@ from .kernel import fail, field_visible, readable, resources, scope_allows
 from .models import Member
 
 MEMBER = re.compile(r"member_(\d{1,18})")
-# What a list or chart puts in place of an entry the viewer may not read. Never a valid key.
-UNSEEN = "__unseen__"
 
 
 def member_key(member):
@@ -81,13 +79,18 @@ def add_titles(actor, typ, items, cloud=False):
     return items
 
 
-def check_references(actor, typ, data, changed):
-    """A newly chosen person is in the household, and a newly chosen entry is one this person can read."""
+def check_references(actor, typ, data, changed, known=None):
+    """A newly chosen person is in the household, and a newly chosen entry is one this person can read.
+
+    `known` holds the possible choices by field when many entries are checked together.
+    """
     for field in typ.body["fields"]:
         value = data.get(field["key"])
         if value is None or field["key"] not in changed:
             continue
         params = {"field": field["label"]}
+        if known is not None and value in known.get(field["key"], ()):
+            continue
         if field["kind"] == "member":
             pk = int(MEMBER.fullmatch(value)[1])
             if not Member.objects.filter(

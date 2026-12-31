@@ -9,23 +9,23 @@ from django.db import transaction
 from django_bolt import Request
 from pydantic import Field
 
-from household_sdk.contracts import ChangeRequest, Contract, Key, Query
+from household_sdk.contracts import Contract, Key
 
 from .configuration import archived_items
 from .kernel import (
+    MOST_ROWS,
+    BulkCreate,
     execute,
     fail,
     field_visible,
     get_resource,
-    query_rows,
     readable,
     require_read,
     resources,
     serialize,
     transaction_actor,
-    validate_data,
 )
-from .queries import entries_with_text
+from .queries import entries_with_text, entry_batches
 from .references import add_titles, choices, find, members
 
 
@@ -34,7 +34,7 @@ class ExportInput(Contract):
 
 
 class ImportInput(ExportInput):
-    csv: str = Field(min_length=1, max_length=180000)
+    csv: str = Field(min_length=1, max_length=4_000_000)
     expected_version: int = Field(ge=0)
     idempotency_key: str = Field(min_length=8, max_length=70, pattern=r"^[A-Za-z0-9_:-]+$")
 
@@ -47,6 +47,18 @@ class SearchInput(Contract):
 FORMULA = ("=", "+", "-", "@")
 
 
+GUARDED = ("text", "choice", "tags", "member", "record", "file")
+
+
+def guard(text):
+    """An apostrophe before text a spreadsheet would run as a formula."""
+    return "'" + text if text.lstrip().startswith(FORMULA) else text
+
+
+def unguard(text):
+    return text[1:] if text.startswith("'") and text[1:].lstrip().startswith(FORMULA) else text
+
+
 def parse_value(field, value, known):
     if value == "":
         return None
@@ -56,9 +68,7 @@ def parse_value(field, value, known):
     if kind == "file":
         fail("csv_files", "Files cannot be imported. Leave that column out.", 422, {"field": field["key"]})
     if kind in ("member", "record"):
-        # The export writes an apostrophe before text a spreadsheet would run as a formula.
-        guarded = value.startswith("'") and value[1:].lstrip().startswith(FORMULA)
-        return find(field, known[field["key"]], value[1:] if guarded else value)
+        return find(field, known[field["key"]], unguard(value))
     if kind == "number":
         try:
             number = float(value)
@@ -74,20 +84,45 @@ def parse_value(field, value, known):
     return value
 
 
+def column_names(fields):
+    """What each column is called in a file: the label people know, or the key where two share a label."""
+    labels = [" ".join(field["label"].split()).casefold() for field in fields]
+    keys = {field["key"] for field in fields}
+    return {
+        field["key"]: field["key"]
+        if labels.count(label) > 1 or label in keys - {field["key"]}
+        else field["label"]
+        for field, label in zip(fields, labels, strict=True)
+    }
+
+
+def columns_in(headers, fields):
+    """The field each column belongs to, by its key or by its label."""
+    known = {" ".join(name.split()).casefold(): key for key, name in column_names(fields).items()}
+    known |= {field["key"]: field["key"] for field in fields}
+    found = []
+    for header in headers:
+        key = known.get(header) or known.get(" ".join(unguard(header).split()).casefold())
+        if key is None or key in found:
+            fail("csv_headers", f"This column does not fit: {header[:100]}", 422, {"name": header[:100]})
+        found.append(key)
+    return found
+
+
 @transaction.atomic
 def export_rows(actor, type_key):
     _, actor = transaction_actor(actor)
     typ = get_resource(actor, "type", type_key)
     require_read(actor, typ)
-    result = query_rows(actor, Query(type_key=type_key, limit=200))
-    if result["truncated"]:
-        fail("export_limit", "Export is limited to 200 rows per type.", 422, {"limit": 200})
     fields = [f for f in typ.body["fields"] if field_visible(actor, f, typ.owner_id)]
     people = {m["key"]: m["name"] for m in members(actor)}
     output = io.StringIO(newline="")
     writer = csv.writer(output)
-    writer.writerow([f["key"] for f in fields])
-    for row in result["rows"]:
+    names = column_names(fields)
+    writer.writerow([guard(names[f["key"]]) for f in fields])
+    total = 0
+    for row in (row for batch in entry_batches(actor, typ) for row in batch):
+        total += 1
         values = []
         for field in fields:
             value = row["body"]["data"].get(field["key"])
@@ -103,15 +138,11 @@ def export_rows(actor, type_key):
                 value = ", ".join(file["filename"] for file in row["files"][field["key"]])
             elif isinstance(value, list):
                 value = ", ".join(value)
-            if (
-                isinstance(value, str)
-                and field["kind"] in ("text", "choice", "tags", "member", "record", "file")
-                and value.lstrip().startswith(FORMULA)
-            ):
-                value = "'" + value  # spreadsheet formula injection protection
+            if isinstance(value, str) and field["kind"] in GUARDED:
+                value = guard(value)
             values.append(value)
         writer.writerow(values)
-    return {"filename": type_key + ".csv", "csv": output.getvalue(), "total": result["total"]}
+    return {"filename": type_key + ".csv", "csv": output.getvalue(), "total": total}
 
 
 @transaction.atomic
@@ -122,13 +153,14 @@ def import_rows(actor, data):
     if actor.role == "viewer":
         fail("forbidden", "This member has read-only access.", 403)
     reader = csv.DictReader(io.StringIO(data.csv.lstrip("\ufeff"), newline=""), strict=True)
-    fields = {f["key"]: f for f in typ.body["fields"]}
+    fields = {f["key"]: f for f in typ.body["fields"] if field_visible(actor, f, typ.owner_id)}
     try:
         headers = reader.fieldnames
     except csv.Error:
         fail("csv_format", "The CSV file could not be read.", 422)
-    if not headers or len(set(headers)) != len(headers) or set(headers) - fields.keys():
-        fail("csv_headers", "CSV headers must be unique field keys from this type.", 422)
+    if not headers:
+        fail("csv_empty", "The CSV has no data rows.", 422)
+    reader.fieldnames = headers = columns_in(headers, list(fields.values()))
     operations = []
     known = {
         key: choices(actor, fields[key]) for key in headers if fields[key]["kind"] in ("member", "record")
@@ -141,12 +173,11 @@ def import_rows(actor, data):
     )
     try:
         for index, row in enumerate(reader):
-            if index >= 200:
-                fail("import_limit", "Import is limited to 200 rows.", 422, {"limit": 200})
+            if index >= MOST_ROWS:
+                fail("import_limit", f"Import is limited to {MOST_ROWS} rows.", 422, {"limit": MOST_ROWS})
             if None in row or any(value is None for value in row.values()):
                 fail("csv_row", "A CSV row has the wrong number of cells.", 422, {"row": index + 2})
             values = {key: parse_value(fields[key], value, known) for key, value in row.items()}
-            validate_data(actor, typ, values, actor.id, values.keys())
             operations.append(
                 {
                     "op": "records.create",
@@ -159,21 +190,17 @@ def import_rows(actor, data):
         fail("csv_format", "The CSV file could not be read.", 422)
     if not operations:
         fail("csv_empty", "The CSV has no data rows.", 422)
-    receipts = []
-    # All batches share an outer transaction, so an invalid later row or a stale
-    # version never leaves a partially imported file. Replay keys are stable.
-    for start in range(0, len(operations), 40):
-        batch = start // 40
-        req = ChangeRequest.model_validate(
-            {
-                "expected_version": data.expected_version + batch,
-                "idempotency_key": f"csv:{data.idempotency_key}:{batch}",
-                "summary": "Imported CSV rows",
-                "operations": operations[start : start + 40],
-            }
-        )
-        receipts.append(execute(actor, req, source="import"))
-    return {"changes": receipts, "created": len(operations), "version": receipts[-1]["version"]}
+    # One change, so an invalid row leaves nothing behind and one undo takes the whole file back.
+    request = BulkCreate.model_validate(
+        {
+            "expected_version": data.expected_version,
+            "idempotency_key": f"csv:{data.idempotency_key}",
+            "summary": "Imported CSV rows",
+            "operations": operations,
+        }
+    )
+    receipt = execute(actor, request, source="import")
+    return {"changes": [receipt], "created": len(operations), "version": receipt["version"]}
 
 
 @transaction.atomic

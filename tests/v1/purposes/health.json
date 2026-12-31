@@ -528,6 +528,28 @@
           "all"
         ]
       }
+    },
+    {
+      "id": "years_of_readings",
+      "want": "See monthly averages of a reading taken every day for years",
+      "rows": {
+        "type_key": "measurement",
+        "count": 3000,
+        "data": {
+          "title": "Morning",
+          "value": 36.6,
+          "measured": "2025-03-01T08:00:00+00:00"
+        }
+      },
+      "query": {
+        "type_key": "measurement",
+        "aggregate": "avg",
+        "aggregate_field": "value",
+        "group_by": {
+          "field": "measured",
+          "bucket": "month"
+        }
+      }
     }
   ]
 }

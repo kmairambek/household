@@ -22,7 +22,7 @@ from household_sdk.contracts import (
     Contract,
     Operation,
     PageDef,
-    Query,
+    ReadQuery,
     TypeDef,
     UndoRequest,
 )
@@ -210,7 +210,7 @@ TOOLS = {
         "read",
         "Find entries or calculate totals",
         "Filters, sorts, counts, sums or groups the entries of one collection.",
-        Query,
+        ReadQuery,
         find_tool,
         {"readOnlyHint": True, "openWorldHint": False},
     ),

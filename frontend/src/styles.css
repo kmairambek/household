@@ -1139,6 +1139,13 @@ tr:last-child td {
   color: var(--muted);
   margin: 20px 0 0;
 }
+.more-entries {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
 .empty {
   padding: 44px 20px;
   text-align: center;

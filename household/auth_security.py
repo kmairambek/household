@@ -38,8 +38,11 @@ def budget_key(request, purpose, identity=""):
 def reserve_budget(key, free_attempts=5):
     now = timezone.now()
     with transaction.atomic():
-        row, _ = LoginThrottle.objects.get_or_create(key=key, defaults={"window_start": now})
-        row = LoginThrottle.objects.select_for_update().get(pk=key)
+        row = None
+        while row is None:
+            # A successful sign-in from the same place may clear the row between these two steps.
+            LoginThrottle.objects.get_or_create(key=key, defaults={"window_start": now})
+            row = LoginThrottle.objects.select_for_update().filter(pk=key).first()
         if row.window_start < now - timedelta(minutes=15):
             row.attempts, row.window_start, row.next_allowed_at = 0, now, None
         retry_after = (

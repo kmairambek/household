@@ -206,6 +206,12 @@ class Query(Contract):
         return self
 
 
+class ReadQuery(Query):
+    """A query as someone reads it. How far they have paged is never saved with a block."""
+
+    offset: int = Field(default=0, ge=0, le=1_000_000, description="Entries to skip, for the next page")
+
+
 class Chart(Contract):
     type: Literal["bar", "line", "area", "donut", "progress"]
     target: Scalar = None

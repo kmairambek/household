@@ -3,6 +3,7 @@ from decimal import Decimal
 from unittest.mock import patch
 
 import pytest
+from django.utils.timezone import localdate
 from pydantic import ValidationError
 
 from household.kernel import KernelError, describe, query_rows, undo
@@ -254,41 +255,32 @@ def test_chart_query_semantics_roll_back_all_operations(owner):
     assert not Resource.objects.filter(key="invalid_chart").exists()
 
 
-def test_group_compare_keep_visible_record_budget(owner):
+def test_groups_and_comparisons_add_up_more_than_two_thousand_entries(owner):
     apply(owner, seed_operations(CASES[0]))
+    data = {"title": "Entry", "date": localdate().isoformat(), "amount": "1", "category": "food"}
     Resource.objects.bulk_create(
-        [
-            Resource(
-                household=owner.household,
-                owner=owner,
-                kind="record",
-                key=f"budget_{i}",
-                body={
-                    "type_key": "expense",
-                    "visibility": "household",
-                    "data": {
-                        "title": "Budget fixture",
-                        "date": "2026-09-01",
-                        "amount": "1",
-                        "category": "food",
-                    },
-                },
-            )
-            for i in range(2001)
-        ]
-    )
-    with pytest.raises(KernelError, match="2,000"):
-        query_rows(
-            owner,
-            Query(
-                type_key="expense",
-                aggregate="sum",
-                aggregate_field="amount",
-                group_by={"field": "category"},
-                period={"kind": "this_month", "field": "date"},
-                compare="previous_period",
-            ),
+        Resource(
+            household=owner.household,
+            owner=owner,
+            kind="record",
+            key=f"entry_{i}",
+            body={"type_key": "expense", "visibility": "household", "data": data},
         )
+        for i in range(2001)
+    )
+    result = query_rows(
+        owner,
+        Query(
+            type_key="expense",
+            aggregate="sum",
+            aggregate_field="amount",
+            group_by={"field": "category"},
+            period={"kind": "this_month", "field": "date"},
+            compare="previous_period",
+        ),
+    )
+    assert (result["value"], result["previous_value"], result["total"]) == ("2001", "0", 2001)
+    assert [(g["key"], g["value"]) for g in result["groups"]] == [('"food"', "2001")]
 
 
 def test_long_telegram_replies_are_lossless_including_emoji():

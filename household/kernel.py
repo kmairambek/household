@@ -11,8 +11,10 @@ from urllib.parse import urlsplit
 
 from django.db import connection, transaction
 from django.db.models import Q
+from django.utils import timezone
+from pydantic import Field
 
-from household_sdk.contracts import ChangeRequest, Query, UndoRequest
+from household_sdk.contracts import ChangeRequest, CreateRecord, Query, UndoRequest
 
 from .models import ChangeSet, Household, Member, Resource
 
@@ -274,7 +276,7 @@ def validate_value(field, value):
         )
 
 
-def validate_data(actor, typ, data, owner_id, changed_keys, before=None):
+def validate_data(actor, typ, data, owner_id, changed_keys, before=None, known=None):
     """`before` is what was saved. A link that stays as it was may point to something since removed."""
     from .references import check_references
 
@@ -287,7 +289,8 @@ def validate_data(actor, typ, data, owner_id, changed_keys, before=None):
     for key, field in fields.items():
         validate_value(field, data.get(key))
     before = before or {}
-    check_references(actor, typ, data, {key for key in changed_keys if data.get(key) != before.get(key)})
+    changed = {key for key in changed_keys if data.get(key) != before.get(key)}
+    check_references(actor, typ, data, changed, known)
 
 
 def validate_query(actor, query):
@@ -529,6 +532,16 @@ def execute_op(actor, op, changes):
         fail("unsupported_operation", "Unsupported operation")
 
 
+MOST_RESOURCES = 100_000  # In one household. docs/deployment.md has the measurements behind it.
+MOST_ROWS = 5000  # In one file.
+
+
+class BulkCreate(ChangeRequest):
+    """Entries read from a file this person chose. Built here only, never accepted from a request."""
+
+    operations: list[CreateRecord] = Field(min_length=1, max_length=MOST_ROWS)
+
+
 @transaction.atomic
 def execute(actor, request: ChangeRequest, source="member"):
     from .configuration import about, affected, refuse_broken
@@ -548,16 +561,19 @@ def execute(actor, request: ChangeRequest, source="member"):
         newer = list(matching(actor, targets).filter(version__gt=request.expected_version))
         if newer:
             about("version_conflict", "{names} changed after you opened it. Refresh and retry", actor, newer)
-    if len(request.model_dump_json().encode("utf-8")) > 200000:
+    if not isinstance(request, BulkCreate) and len(request.model_dump_json().encode("utf-8")) > 200000:
         fail("budget_exceeded", "ChangeSet exceeds 200 KB", 413)
-    if resources(actor).count() + len(request.operations) > 10000:
+    if resources(actor).count() + len(request.operations) > MOST_RESOURCES:
         fail("budget_exceeded", "Household resource budget reached", 422)
     changes = []
     # Only a change to something others build on can break what they made.
     shared = [item for item in targets if item[0] in ("type", "query")]
     before = affected(actor, shared)
-    for op in request.operations:
-        execute_op(actor, op, changes)
+    if isinstance(request, BulkCreate):
+        create_many(actor, request.operations, changes)
+    else:
+        for op in request.operations:
+            execute_op(actor, op, changes)
     refuse_broken(actor, before, affected(actor, shared))
     home.version += 1
     home.save(update_fields=["version"])
@@ -573,6 +589,38 @@ def execute(actor, request: ChangeRequest, source="member"):
         changes=changes,
     )
     return receipt(change)
+
+
+def create_many(actor, operations, changes):
+    """Every check of a single new entry, with what the entries of one collection share looked up once."""
+    from .references import choices
+
+    typ = get_resource(actor, "type", operations[0].type_key)
+    require_read(actor, typ)
+    keys = {op.key for op in operations}
+    if len(keys) < len(operations) or resources(actor).filter(kind="record", key__in=keys).exists():
+        fail("already_exists", "Resource key is already in use", 409)
+    used = {name for op in operations for name in op.data}
+    known = {
+        field["key"]: choices(actor, field)
+        for field in typ.body["fields"]
+        if field["kind"] in ("member", "record") and field["key"] in used
+    }
+    files = {field["key"] for field in typ.body["fields"] if field["kind"] == "file"}
+    rows, allowed = [], set()
+    for op in operations:
+        if op.type_key != typ.key or files & op.data.keys():
+            fail("invalid_record", "Entries created together share one collection and hold no files")
+        body = {"type_key": op.type_key, "data": op.data, "visibility": op.visibility}
+        row = Resource(household_id=actor.household_id, kind="record", key=op.key, owner=actor, body=body)
+        if op.visibility not in allowed:
+            require_write(actor, row)
+            allowed.add(op.visibility)
+        validate_data(actor, typ, op.data, actor.id, op.data.keys(), known=known)
+        row.version = actor.household.version + 1
+        rows.append(row)
+    Resource.objects.bulk_create(rows, batch_size=500)
+    changes += [{"kind": "record", "key": row.key, "before": None, "after": snapshot(row)} for row in rows]
 
 
 def undoable(actor, changes):
@@ -609,14 +657,21 @@ def undo(actor, change_id, request: UndoRequest):
         fail("not_found", "Change not found", 404)
     check_read_version(home, request.expected_version)
     left = results(change)
-    newer = [obj for obj in matching(actor, left) if snapshot(obj) != left[(obj.kind, obj.key)]]
+    saved = {(obj.kind, obj.key): obj for obj in matching(actor, left)}
+    newer = [obj for name, obj in saved.items() if snapshot(obj) != left[name]]
     if newer:
         about("undo_conflict", "{names} changed again later, so this cannot be undone", actor, newer)
     before = affected(actor, left)
-    inverses = []
+    inverses, allowed, created = [], set(), []
     for item in reversed(change.changes):
-        obj = get_resource(actor, item["kind"], item["key"], archived=True)
-        require_write(actor, obj)
+        obj = saved.get((item["kind"], item["key"]))
+        if obj is None:
+            fail("not_found", "Resource not found or unavailable", 404)
+        # A file of thousands of entries asks the same question about each of them.
+        asked = (obj.body["type_key"], obj.body["visibility"], obj.owner_id) if obj.kind == "record" else None
+        if asked is None or asked not in allowed:
+            require_write(actor, obj)
+            allowed = allowed | {asked} if asked else set()
         if obj.kind == "record" and item["before"] is not None:
             previous_data = item["before"]["body"]["data"]
             current_data = obj.body["data"]
@@ -647,8 +702,14 @@ def undo(actor, change_id, request: UndoRequest):
 
             require_room(actor, obj.body, obj.key)
         obj.version = home.version + 1
-        obj.save()
+        if obj.kind == "record" and item["before"] is None:
+            created.append(obj)
+        else:
+            obj.save()
         inverses.append({"kind": obj.kind, "key": obj.key, "before": replaced, "after": snapshot(obj)})
+    if created:
+        away = {"archived": True, "version": home.version + 1, "updated_at": timezone.now()}
+        resources(actor).filter(pk__in=[obj.pk for obj in created]).update(**away)
     for item in inverses:
         if item["kind"] == "type":
             collection = get_resource(actor, "type", item["key"], archived=True)

@@ -1,11 +1,11 @@
 import { t as tr } from "../i18n";
-import { offlineQuery, rememberQuery } from "../offline";
 import { CsvTransfer } from "./CsvTransfer";
 import { Agenda } from "./Agenda";
 import { CollectionEditor } from "./CollectionEditor";
 import { Chart } from "./Chart";
+import { useEntries } from "../hooks/useEntries";
 import { useTelegramMainButton } from "../hooks/useTelegramMainButton";
-import { useCallback, useState, useEffect, useRef } from "react";
+import { useCallback, useState, useRef } from "react";
 import type { FormEvent } from "react";
 import {
   Home,
@@ -15,7 +15,7 @@ import {
   Database,
   Settings2,
 } from "lucide-react";
-import { api, newKey } from "../api";
+import { newKey } from "../api";
 import type { Filter } from "../queryGrammar";
 import { entryText, errorText, format, formatValue } from "../utils";
 import type {
@@ -49,9 +49,6 @@ export function Block({
   preview?: boolean;
   previewData?: QueryResult | null;
 }) {
-  const [loaded, setData] = useState<QueryResult | null>(null);
-  const data = preview ? previewData : loaded;
-  const [error, setError] = useState("");
   const saved = state.resources.find(
     (r) => r.kind === "query" && r.key === c.query_key,
   );
@@ -69,35 +66,13 @@ export function Block({
       ? { ...base, where: [...((base.where as Filter[]) ?? []), ...where] }
       : base,
   );
-  useEffect(() => {
-    if (preview || c.kind === "text" || c.kind === "form" || !typeKey) return;
-    let stopped = false;
-    setError("");
-    (navigator.onLine === false
-      ? Promise.resolve(offlineQuery(JSON.parse(queryBody))).then((result) => {
-          if (!result)
-            throw new Error(
-              tr(
-                "data.this_collection_is_not_in_your_offline_copy_connect_to_loa",
-              ),
-            );
-          return result;
-        })
-      : api<QueryResult>("/query", JSON.parse(queryBody)).then((result) => {
-          rememberQuery(JSON.parse(queryBody), result, state);
-          return result;
-        })
-    )
-      .then((r) => {
-        if (!stopped) setData(r);
-      })
-      .catch((e) => {
-        if (!stopped) setError(errorText(e));
-      });
-    return () => {
-      stopped = true;
-    };
-  }, [state, typeKey, queryBody, c.kind, c.query_key, preview]);
+  const loaded = useEntries(
+    queryBody,
+    state,
+    !preview && c.kind !== "text" && c.kind !== "form" && !!typeKey,
+  );
+  const { error, busy, more } = loaded;
+  const data = preview ? previewData : loaded.data;
   if (c.kind === "text")
     return (
       <section className={`panel component ${c.span}`}>
@@ -134,11 +109,12 @@ export function Block({
             </button>
           )}
       </div>
-      {error ? (
+      {error && (
         <div className="error" role="alert">
           {error}
         </div>
-      ) : c.kind === "form" ? (
+      )}
+      {error && !data ? null : c.kind === "form" ? (
         <RecordForm
           type={type}
           fields={fields}
@@ -295,12 +271,23 @@ export function Block({
         c.kind !== "metric" &&
         c.kind !== "daily_totals" &&
         c.kind !== "chart" && (
-          <p className="panel-footnote">
-            {tr("data.showing_count", {
-              shown: data.rows.length,
-              count: data.total,
-            })}
-          </p>
+          <div className="panel-footnote more-entries">
+            <span role="status">
+              {tr("data.showing_count", {
+                shown: data.rows.length,
+                count: data.total,
+              })}
+            </span>
+            {!preview && (
+              <button
+                className="button secondary"
+                disabled={busy}
+                onClick={more}
+              >
+                {tr(busy ? "data.loading" : "data.show_more")}
+              </button>
+            )}
+          </div>
         )}
     </section>
   );

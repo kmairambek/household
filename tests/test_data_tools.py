@@ -5,25 +5,50 @@ import pytest
 from test_kernel import apply, make_type, member, record
 
 from household.data_tools import ImportInput, export_rows, import_rows, record_detail, search_rows
-from household.kernel import KernelError, query_rows
+from household.kernel import KernelError, query_rows, undo
 from household.models import Household, Resource
-from household_sdk.contracts import Query
+from household_sdk.contracts import Query, UndoRequest
 
 
 def request(version, text, key="csv-batch-test"):
     return ImportInput(type_key="note", csv=text, expected_version=version, idempotency_key=key)
 
 
-def test_csv_batches_are_atomic_and_replayable(owner):
+def test_a_large_file_is_one_change_that_one_undo_takes_back(owner):
     apply(owner, [make_type()])
-    data = request(1, "title\n" + "\n".join(f"Note {i}" for i in range(85)))
+    data = request(1, "title\n" + "\n".join(f"Note {i}" for i in range(1200)))
     first = import_rows(owner, data)
-    assert first["created"] == 85
-    assert len(first["changes"]) == 3
+    assert (first["created"], len(first["changes"]), first["version"]) == (1200, 1, 2)
     assert import_rows(owner, data) == first
-    assert Resource.objects.filter(kind="record").count() == 85
-    assert Household.objects.get(pk=owner.household_id).version == 4
-    assert export_rows(owner, "note")["total"] == 85
+    exported = export_rows(owner, "note")
+    assert exported["total"] == 1200
+    assert exported["csv"].splitlines()[-1] == "Note 1199"
+    back = undo(
+        owner, first["changes"][0]["id"], UndoRequest(expected_version=2, idempotency_key="undo-import")
+    )
+    assert query_rows(owner, Query(type_key="note"))["total"] == 0
+    # Undoing the undo brings every entry back.
+    undo(owner, back["id"], UndoRequest(expected_version=3, idempotency_key="redo-import"))
+    assert query_rows(owner, Query(type_key="note"))["total"] == 1200
+
+
+def test_an_import_checks_links_and_rights_like_a_single_entry(owner):
+    private = {"key": "secret", "label": "Secret", "kind": "text", "read": "adults"}
+    title = {"key": "title", "label": "Title", "kind": "text", "required": True}
+    place = {"key": "place", "label": "Place", "kind": "record", "type_key": "spot"}
+    apply(owner, [{**make_type(), "key": "spot"}, make_type(fields=[title, place, private])])
+    apply(owner, [{"op": "records.create", "key": "loft", "type_key": "spot", "data": {"title": "Loft"}}])
+    assert import_rows(owner, request(2, "title,place\nLamp,Loft"))["created"] == 1
+    for text, code, person in (
+        ("title,place\nLamp,Cellar", "no_match", owner),
+        ("title,place\n,Loft", "invalid_record", owner),
+        ("title,secret\nLamp,x", "csv_headers", member(owner, "child")),
+        ("title\nLamp", "forbidden", member(owner, "viewer")),
+    ):
+        with pytest.raises(KernelError) as error:
+            import_rows(person, request(3, text, f"csv-refused-{code}-{person.role}"))
+        assert error.value.code == code
+    assert Household.objects.get(pk=owner.household_id).version == 3
 
 
 def test_invalid_late_csv_row_writes_nothing(owner):
@@ -59,8 +84,39 @@ def test_csv_coercion_and_spreadsheet_formula_protection(owner):
     row = query_rows(owner, Query(type_key="note"))["rows"][0]["body"]["data"]
     assert row == {"title": "=SUM(A1)", "amount": 2.5, "done": True, "price": "3.00"}
     exported = list(csv.DictReader(io.StringIO(export_rows(owner, "note")["csv"])))[0]
-    assert exported["title"] == "'=SUM(A1)"
-    assert exported["done"] == "true"
+    assert exported["Title"] == "'=SUM(A1)"
+    assert exported["Done"] == "true"
+
+
+def test_columns_are_named_as_on_the_screen_and_an_export_can_be_imported_again(owner):
+    fields = [
+        {"key": "field_1a", "label": "What it was", "kind": "text", "required": True},
+        {"key": "field_2b", "label": "=Total", "kind": "number"},
+        {"key": "field_3c", "label": "Note", "kind": "text"},
+        {"key": "field_4d", "label": "note", "kind": "text"},
+    ]
+    definition = make_type(fields=fields)
+    definition["definition"]["title_field"] = "field_1a"
+    apply(owner, [definition])
+    import_rows(owner, request(1, "what  IT was,=Total,field_3c,field_4d\nBoiler,2,a,b"))
+    text = export_rows(owner, "note")["csv"]
+    # No formula in the first line either, and two fields with one name keep their own keys.
+    assert text.splitlines()[0] == "What it was,'=Total,field_3c,field_4d"
+    import_rows(owner, request(2, text, "csv-the-export-again"))
+    rows = [row["body"]["data"] for row in query_rows(owner, Query(type_key="note"))["rows"]]
+    assert rows == [{"field_1a": "Boiler", "field_2b": 2, "field_3c": "a", "field_4d": "b"}] * 2
+
+
+def test_a_hidden_column_looks_like_one_that_does_not_exist(owner):
+    fields = [
+        {"key": "title", "label": "Title", "kind": "text", "required": True},
+        {"key": "secret", "label": "Secret", "kind": "text", "read": "adults"},
+    ]
+    apply(owner, [make_type(fields=fields)])
+    for name in ("secret", "Secret", "nowhere"):
+        with pytest.raises(KernelError) as error:
+            import_rows(member(owner, "child"), request(1, f"title,{name}\nOne,x", "csv-hidden-column"))
+        assert (error.value.code, error.value.params) == ("csv_headers", {"name": name})
 
 
 @pytest.mark.parametrize(
@@ -69,7 +125,7 @@ def test_csv_coercion_and_spreadsheet_formula_protection(owner):
         ("title,title\na,b", "csv_headers"),
         ("unknown\nx", "csv_headers"),
         ("title\n", "csv_empty"),
-        ("title\n" + "\n".join("a" for _ in range(201)), "import_limit"),
+        ("title\n" + "\n".join("a" for _ in range(5001)), "import_limit"),
     ],
 )
 def test_csv_input_limits(owner, text, code):

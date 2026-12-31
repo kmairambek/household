@@ -3,7 +3,20 @@ import { useRef, useState, useEffect } from "react";
 import { Download, Upload } from "lucide-react";
 import { api, APIError, newKey, downloadBlob } from "../api";
 import { errorText } from "../utils";
-import type { State, Resource, TypeDef } from "../types";
+import type { FieldDef, State, Resource, TypeDef } from "../types";
+/** What each column is called in a file, as the server names it: two fields with one label keep their keys. */
+export function columnNames(fields: FieldDef[]) {
+  const plain = (text: string) =>
+    text.trim().split(/\s+/).join(" ").toLowerCase();
+  const labels = fields.map((field) => plain(field.label));
+  return fields.map((field, n) =>
+    labels.filter((label) => label === labels[n]).length > 1 ||
+    fields.some((other) => other !== field && other.key === labels[n])
+      ? field.key
+      : field.label,
+  );
+}
+
 export function CsvTransfer({
   state,
   type,
@@ -72,8 +85,8 @@ export function CsvTransfer({
                 setError("");
                 setMessage("");
                 if (!file) return;
-                if (file.size > 512 * 1024) {
-                  setError(t("csvtransfer.choose_a_csv_smaller_than_512_kb"));
+                if (file.size > 4_000_000) {
+                  setError(t("csvtransfer.choose_a_smaller_csv"));
                   return;
                 }
                 const text = await file.text();
@@ -98,9 +111,8 @@ export function CsvTransfer({
           <p>
             {t("csvtransfer.column_keys")}
             <code>
-              {type.body.fields
-                .filter((field) => field.kind !== "file")
-                .map((field) => field.key)
+              {columnNames(type.body.fields)
+                .filter((_, n) => type.body.fields[n].kind !== "file")
                 .join(", ")}
             </code>
           </p>

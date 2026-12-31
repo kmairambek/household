@@ -23,7 +23,7 @@ from household.attachments import inspect_file
 from household.kernel import KernelError, execute, query_rows, undo
 from household.models import Member, Resource
 from household.template_catalog import TemplateInput, apply_templates
-from household_sdk.contracts import ChangeRequest, Query, UndoRequest
+from household_sdk.contracts import ChangeRequest, ReadQuery, UndoRequest
 
 ROOT = Path(__file__).resolve().parents[2]
 PURPOSES = [
@@ -103,7 +103,7 @@ def attempt(owner, purpose, need):
                 for i in range(rows["count"])
             )
         if "query" in need:
-            query_rows(owner, Query.model_validate(need["query"]))
+            query_rows(owner, ReadQuery.model_validate(need["query"]))
         if "apply_twice" in need:
             for index in (1, 2):
                 owner.household.refresh_from_db()

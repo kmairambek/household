@@ -53,9 +53,9 @@ Predicates also support `in` (at most 20 values) and `is_empty`.
 }
 ```
 
-Aggregations use every authorised matching record before the display limit.
-The 2,000-visible-record budget still fails closed; date grouping has a 4,096-bucket
-ceiling. Private fields cannot filter, order, group or aggregate. Cloud access also
+Aggregations use every authorised matching record before the display limit, however many there are.
+A statement that takes longer than five seconds is stopped with a clear message, and date grouping has a
+4,096-bucket ceiling. Private fields cannot filter, order, group or aggregate. Cloud access also
 rejects sealed bindings. Cached offline results are historical snapshots.
 
 A `chart` binds to a saved aggregate query: `bar`, `line`, `area`, `donut`, or

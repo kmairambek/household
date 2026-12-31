@@ -256,7 +256,7 @@ def test_export_includes_more_than_public_query_page_and_rate_limit_is_per_accou
     )
     data = archive_for(owner.user)[f"household-{owner.household_id}.json"]
     assert len(data["records"]["note"]["rows"]) == 201
-    assert not data["records"]["note"]["truncated"]
+    assert data["records"]["note"]["total"] == 201
     with pytest.raises(KernelError) as error:
         build_export(owner.user)
     assert error.value.status == 429 and 590 <= error.value.params["retry_after"] <= 600
