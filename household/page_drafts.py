@@ -48,7 +48,13 @@ class DraftField(FieldDef):
         """Small models fill in settings of other kinds. Those mean nothing, so they are left out."""
         if not isinstance(value, dict):
             return value
-        belongs = {"options": "choice", "type_key": "record", "min": "number", "max": "number"}
+        belongs = {
+            "options": "choice",
+            "type_key": "record",
+            "min": "number",
+            "max": "number",
+            "accept": "file",
+        }
         return {k: v for k, v in value.items() if k not in belongs or value.get("kind") == belongs[k]}
 
 
@@ -89,8 +95,8 @@ class NewType(Contract):
 
 class DraftBlock(Contract):
     title: Label
-    kind: Literal["metric", "chart", "table", "list", "cards", "form", "agenda", "text"] = Field(
-        description="metric: one number; chart: grouped series or progress toward a goal; list/table/cards: records; form: data entry; agenda: calendar; text: note"
+    kind: Literal["metric", "chart", "table", "list", "cards", "gallery", "form", "agenda", "text"] = Field(
+        description="metric: one number; chart: grouped series or progress toward a goal; list/table/cards: records; gallery: their photos and videos; form: data entry; agenda: calendar; text: note"
     )
     key: Key | None = Field(
         default=None, description="Existing block key when editing one block; omit for a new block"
@@ -319,7 +325,7 @@ class PageDraft(Contract):
                     else None,
                     compare="previous_period" if block.compare else None,
                     order_by=block.order_by
-                    or (date_field if block.kind in ("list", "table", "cards") else None),
+                    or (date_field if block.kind in ("list", "table", "cards", "gallery") else None),
                     descending=block.descending,
                     limit=block.limit,
                 )

@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Daily consistent database + private object backups. Requires PostgreSQL 17 client tools."""
+"""Daily consistent database + private object backups. Requires PostgreSQL 17 client tools.
+
+Every snapshot is a complete directory. A file that did not change is stored once and linked into each
+snapshot, so twenty snapshots of a video take the room of one.
+"""
 
 import argparse
 import fcntl
@@ -8,19 +12,33 @@ import json
 import os
 import shutil
 import subprocess
-import tarfile
 import time
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
+KINDS = ("image", "video", "audio", "pdf", "text")
 
-def run(*args, **kwargs):
-    return subprocess.run(args, check=True, capture_output=True, timeout=900, **kwargs)
+
+def run(*args, timeout=900, **kwargs):
+    return subprocess.run(args, check=True, capture_output=True, timeout=timeout, **kwargs)
 
 
 def digest(path):
     with Path(path).open("rb") as stream:
         return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def left_out_kinds():
+    """Kinds of files the operator keeps elsewhere, for example BACKUP_EXCLUDE_FILES=video,audio."""
+    kinds = {kind.strip() for kind in os.environ.get("BACKUP_EXCLUDE_FILES", "").split(",") if kind.strip()}
+    if unknown := kinds - set(KINDS):
+        raise ValueError(f"BACKUP_EXCLUDE_FILES knows {', '.join(KINDS)}, not {', '.join(sorted(unknown))}")
+    return kinds
+
+
+def kind_of(mime):
+    return "pdf" if mime == "application/pdf" else mime.split("/")[0]
 
 
 def sync_directory(path):
@@ -53,22 +71,19 @@ def complete_backups(root):
             if stamp.strftime("%Y%m%dT%H%M%S%fZ") != path.name:
                 continue
             manifest = json.loads((path / "manifest.json").read_text())
-            if (
-                manifest.get("format") == 1
-                and manifest.get("created_at") == path.name
-                and all(
-                    (path / name).is_file() and not (path / name).is_symlink()
-                    for name in ("database.dump", "objects.tar.gz")
-                )
-            ):
+            files = {1: ["database.dump", "objects.tar.gz"], 2: ["database.dump"]}[manifest.get("format")]
+            whole = all((path / name).is_file() and not (path / name).is_symlink() for name in files)
+            if manifest["format"] == 2:
+                whole = whole and (path / "objects").is_dir() and not (path / "objects").is_symlink()
+            if whole and manifest.get("created_at") == path.name:
                 names.append(path.name)
-        except (ValueError, OSError, TypeError, AttributeError):
+        except (ValueError, OSError, TypeError, AttributeError, KeyError):
             continue
     return names
 
 
 class Snapshot:
-    """One psql connection holds an exported snapshot and prevents attachment purge."""
+    """One psql connection holds an exported snapshot for the counts and the dump."""
 
     def __enter__(self):
         self.process = subprocess.Popen(
@@ -82,8 +97,6 @@ class Snapshot:
             self.query("BEGIN ISOLATION LEVEL REPEATABLE READ")
             self.query("SET LOCAL lock_timeout = '30s'")
             self.query("SET LOCAL statement_timeout = '900s'")
-            # Uploads/deletions acquire ROW EXCLUSIVE; reads and the dump remain concurrent.
-            self.query("LOCK TABLE household_fileobject IN SHARE MODE")
             self.id = self.query("SELECT pg_export_snapshot()")
             return self
         except BaseException:
@@ -108,8 +121,8 @@ class Snapshot:
                 self.process.stdin.flush()
             self.process.wait(timeout=30)
         except BaseException:
-            # A stalled rollback must not leave an orphan holding the file-table
-            # lock while the scheduler starts another backup attempt.
+            # A stalled rollback must not leave an orphan holding an old snapshot
+            # while the scheduler starts another backup attempt.
             self.process.kill()
             self.process.wait(timeout=10)
             raise
@@ -143,6 +156,87 @@ def prune_backups(root):
             shutil.rmtree(root / old)
 
 
+def earlier_copies(root):
+    """The files of the newest complete snapshot, which a new one can share."""
+    for name in sorted(complete_backups(root), reverse=True):
+        manifest = json.loads((root / name / "manifest.json").read_text())
+        if manifest["format"] == 2:
+            return {
+                row["id"]: (root / name / "objects" / row["id"], row["size"], row["sha256"])
+                for row in manifest["objects"]
+            }
+    return {}
+
+
+def share(row, earlier, target, today):
+    """Link the copy an earlier snapshot has. False means it has to be copied again."""
+    path, size, checksum = earlier.get(row["id"], (None, None, None))
+    if path is None or (size, checksum) != (row["size"], row["sha256"]):
+        return False
+    try:
+        if path.is_symlink() or path.stat().st_size != size:
+            return False
+        # All snapshots share one copy, so each is read again about once a month to notice a bad disk.
+        if int(row["id"][:4], 16) % 30 == today % 30 and digest(path) != checksum:
+            return False
+        os.link(path, target)
+        return True
+    except OSError:
+        # Some network disks have no links.
+        return False
+
+
+def copy(row, source, target):
+    """Copy one file while checking it. False means that it is not there as its row says."""
+    if source.is_symlink() or not source.is_file():
+        return False
+    checksum = hashlib.sha256()
+    with source.open("rb") as reader, target.open("wb") as writer:
+        while chunk := reader.read(1024 * 1024):
+            checksum.update(chunk)
+            writer.write(chunk)
+        writer.flush()
+        os.fsync(writer.fileno())
+    os.chmod(target, 0o600)
+    if target.stat().st_size == row["size"] and checksum.hexdigest() == row["sha256"]:
+        return True
+    target.unlink()
+    return False
+
+
+def deleted_since(row):
+    """Whether somebody deleted this file for good after the database was read."""
+    sql = f"SELECT count(*) FROM household_fileobject WHERE id = '{uuid.UUID(row['id'])}'"
+    return run("psql", "-XqAt", "-v", "ON_ERROR_STOP=1", "-c", sql, text=True).stdout.strip() == "0"
+
+
+def copy_objects(root, objects, target, rows):
+    """Every referenced file, in this snapshot or by its row in a list that says why it is not."""
+    target.mkdir(mode=0o700)
+    leave, earlier = left_out_kinds(), earlier_copies(root)
+    today = datetime.now(timezone.utc).timetuple().tm_yday
+    kept, left_out, deleted = [], [], []
+    for row in rows:
+        row = {**row, "id": str(row["id"])}
+        kind = kind_of(row.pop("mime_type"))
+        if kind in leave:
+            left_out.append(row)
+        elif share(row, earlier, target / row["id"], today) or copy(
+            row, Path(objects) / row["id"], target / row["id"]
+        ):
+            kept.append(row)
+        elif deleted_since(row):
+            deleted.append(row)
+        else:
+            raise RuntimeError("A referenced file is missing or has an integrity mismatch")
+    sync_directory(target)
+    return {
+        "objects": kept,
+        "left_out": {"kinds": sorted(leave), "objects": left_out},
+        "deleted_meanwhile": deleted,
+    }
+
+
 def create_backup(root, objects, pin=False):
     root = Path(root)
     root.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -161,7 +255,7 @@ def create_backup(root, objects, pin=False):
             }
             object_rows = json.loads(
                 snapshot.query(
-                    "SELECT coalesce(json_agg(row_to_json(f)), '[]'::json) FROM (SELECT id, size, sha256 FROM household_fileobject ORDER BY id) f"
+                    "SELECT coalesce(json_agg(row_to_json(f)), '[]'::json) FROM (SELECT id, size, sha256, mime_type FROM household_fileobject ORDER BY id) f"
                 )
             )
             run(
@@ -172,32 +266,22 @@ def create_backup(root, objects, pin=False):
                 "--snapshot=" + snapshot.id,
                 "--file=" + str(temporary / "database.dump"),
             )
-            with tarfile.open(temporary / "objects.tar.gz", "w:gz") as archive:
-                for row in object_rows:
-                    source = Path(objects) / str(row["id"])
-                    if (
-                        source.is_symlink()
-                        or not source.is_file()
-                        or source.stat().st_size != row["size"]
-                        or digest(source) != row["sha256"]
-                    ):
-                        raise RuntimeError("A referenced attachment is missing or has an integrity mismatch")
-                    archive.add(source, arcname=str(row["id"]), recursive=False)
-            manifest = {
-                "format": 1,
-                "created_at": name,
-                "version": os.environ.get("HOUSEHOLD_VERSION", "local"),
-                "database": os.environ.get("PGDATABASE", "household"),
-                "row_counts": counts,
-                "objects": object_rows,
-                "sha256": {
-                    filename: digest(temporary / filename) for filename in ("database.dump", "objects.tar.gz")
-                },
-            }
-            (temporary / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
+        # A saved row means its file is in place, so files need no lock while people keep working.
+        manifest = {
+            "format": 2,
+            "created_at": name,
+            "version": os.environ.get("HOUSEHOLD_VERSION", "local"),
+            "database": os.environ.get("PGDATABASE", "household"),
+            "row_counts": counts,
+            **copy_objects(root, objects, temporary / "objects", object_rows),
+            "sha256": {"database.dump": digest(temporary / "database.dump")},
+        }
+        (temporary / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
         if pin:
             (temporary / "KEEP").write_text("Operator-pinned recovery checkpoint. Remove with --unpin.\n")
         for path in temporary.iterdir():
+            if path.is_dir():
+                continue
             os.chmod(path, 0o600)
             with path.open("rb") as stream:
                 os.fsync(stream.fileno())
@@ -229,7 +313,20 @@ def sync_offsite(root):
         paths = sorted(str(root / name) for name in complete_backups(root))
         if not paths:
             raise RuntimeError("No complete local recovery point is available for off-host copy")
-        run("restic", "backup", *paths, "--tag", "household", env=env)
+        # The list of paths changes every day, so the last copy is found by its tag. Without that, and
+        # with the change time that a new link sets, restic would read every snapshot again each day.
+        run(
+            "restic",
+            "backup",
+            *paths,
+            "--tag",
+            "household",
+            "--group-by",
+            "tags",
+            "--ignore-ctime",
+            env=env,
+            timeout=12 * 3600,
+        )
         run(
             "restic",
             "forget",
@@ -243,6 +340,7 @@ def sync_offsite(root):
             "8",
             "--prune",
             env=env,
+            timeout=3 * 3600,
         )
     write_marker(root, "last-success")
 
@@ -296,6 +394,10 @@ def main():
     args = parser.parse_args()
     if args.pin and not args.once:
         parser.error("--pin requires --once")
+    try:
+        left_out_kinds()
+    except ValueError as error:
+        parser.error(str(error))
     os.umask(0o077)
     while True:
         try:

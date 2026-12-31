@@ -1,3 +1,18 @@
+export type FileKind = "image" | "video" | "audio" | "pdf" | "text";
+export type FileItem = {
+  key: string;
+  kind: FileKind;
+  filename: string;
+  mime_type: string;
+  size: number;
+  created_at: string;
+  /** False when the operator of this server switched the antivirus check off. */
+  scanned?: boolean;
+  /** Deleted for good. Only its name is left. */
+  missing?: boolean;
+  /** Proof for this one file where a picture cannot send the sign-in. */
+  ticket?: string;
+};
 export type FieldDef = {
   key: string;
   label: string;
@@ -12,7 +27,8 @@ export type FieldDef = {
     | "tags"
     | "link"
     | "member"
-    | "record";
+    | "record"
+    | "file";
   required: boolean;
   options: string[];
   /** For `record`: the collection to choose from. */
@@ -20,6 +36,8 @@ export type FieldDef = {
   /** For `number`: the lowest and highest value. */
   min?: number | null;
   max?: number | null;
+  /** For `file`: what may be added. Empty means anything. */
+  accept?: FileKind[];
   read: string;
   sealed: boolean;
   hidden?: boolean;
@@ -42,6 +60,7 @@ export type Component = {
     | "agenda"
     | "chart"
     | "list"
+    | "gallery"
     | "daily_totals";
   chart?: {
     type: "bar" | "line" | "area" | "donut" | "progress";
@@ -105,6 +124,8 @@ export type RecordItem = Resource<RecordBody> & {
   titles?: Record<string, string>;
   /** Fields that point to something this person may not see. */
   unseen?: string[];
+  /** The files in this entry's fields, by field. */
+  files?: Record<string, FileItem[]>;
 };
 export type Person = {
   key: string;
@@ -136,6 +157,8 @@ export type State = {
   member: { id: number; name: string; role: string; key?: string };
   members?: Person[];
   resources: Resource[];
+  /** What this installation allows for files. */
+  files?: { enabled: boolean; max_bytes: number };
   agent: {
     enabled: boolean;
     provider: string;

@@ -37,7 +37,7 @@ class Policy(Contract):
 
 
 # These say nothing on their own, so they cannot name an entry.
-NAMELESS = ("member", "record", "tags")
+NAMELESS = ("member", "record", "tags", "file")
 
 
 class FieldDef(Contract):
@@ -55,13 +55,19 @@ class FieldDef(Contract):
         "link",
         "member",
         "record",
+        "file",
     ] = Field(
-        description="number: counts, weights, temperatures, durations, scores. money: only prices and payments. choice: one of a fixed list in options. tags: several short words. link: a web address. member: someone with their own account in this household; use text for a child, pet or anybody else. record: an entry of the collection in type_key"
+        description="number: counts, weights, temperatures, durations, scores. money: only prices and payments. choice: one of a fixed list in options. tags: several short words. link: a web address. member: someone with their own account in this household; use text for a child, pet or anybody else. record: an entry of the collection in type_key. file: photos, videos, sound recordings, scans or PDFs that people upload"
     )
     required: bool = False
     options: list[Label] = Field(default_factory=list, max_length=30)
     type_key: Key | None = Field(
         default=None, description="Only for kind record: the collection to choose from"
+    )
+    accept: list[Literal["image", "video", "audio", "pdf", "text"]] = Field(
+        default_factory=list,
+        max_length=5,
+        description="Only for kind file: what may be added. Empty: anything",
     )
     min: Number | None = Field(
         default=None, ge=-1e15, le=1e15, description="Only for kind number: lowest value"
@@ -83,6 +89,8 @@ class FieldDef(Contract):
             raise ValueError("Only choice fields accept options")
         if (self.kind == "record") != (self.type_key is not None):
             raise ValueError("Record fields, and only they, need type_key: the collection to choose from")
+        if self.accept and (self.kind != "file" or len(set(self.accept)) != len(self.accept)):
+            raise ValueError("Only file fields accept a list of kinds of files, each once")
         if self.kind != "number" and (self.min is not None or self.max is not None):
             raise ValueError("Only number fields accept min and max")
         if self.min is not None and self.max is not None and self.min >= self.max:
@@ -223,7 +231,9 @@ class Chart(Contract):
 
 class Component(Contract):
     key: Key
-    kind: Literal["table", "cards", "form", "metric", "text", "agenda", "chart", "list", "daily_totals"]
+    kind: Literal[
+        "table", "cards", "form", "metric", "text", "agenda", "chart", "list", "gallery", "daily_totals"
+    ]
     title: Label
     type_key: Key | None = None
     query_key: Key | None = None

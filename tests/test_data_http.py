@@ -89,56 +89,70 @@ def test_data_csv_search_and_file_flow_over_real_http(server):
             == "Молоко"
         )
         assert post(client, "/api/data/export", {"type_key": "note"}).json()["total"] == 2
-        headers = {
-            "X-CSRFToken": client.cookies.get("csrftoken"),
-            "Origin": server,
-            "Content-Type": "application/octet-stream",
-            "X-File-Name": "test.txt",
-            "X-Expected-Version": "2",
-            "X-Idempotency-Key": "http-upload-key",
+        headers = {"X-CSRFToken": client.cookies.get("csrftoken"), "Origin": server}
+        content = b"clean file\n" * 600_000
+        wanted = {
+            "filename": "Письмо.txt",
+            "size": len(content),
+            "record_key": "first",
+            "idempotency_key": "http-upload-key",
         }
-        path = "/api/records/first/attachments"
-        content = b"clean file\n" * 30000
-        assert client.post(path, content=content).status_code == 403
-        result = client.post(path, content=content, headers={**headers, "Origin": "https://evil.invalid"})
-        assert result.status_code == 403
-        result = client.post(path, content=content, headers=headers)
-        assert result.status_code == 200, result.text
-        key = result.json()["attachment"]["key"]
-        assert client.post(path, content=content, headers=headers).json() == result.json()
-        download = client.get(f"/api/attachments/{key}/download")
+        begun = post(client, "/api/files/uploads", wanted).json()
+        path = f"/api/files/uploads/{begun['id']}"
+        size = begun["part_bytes"]
+
+        def send(offset, part, **more):
+            sent = {**headers, "X-Upload-Offset": str(offset), **more}
+            return client.post(f"{path}/parts", content=part, headers=sent)
+
+        assert client.post(f"{path}/parts", content=b"x").status_code == 403
+        assert send(0, content[:size], Origin="https://evil.invalid").status_code == 403
+        assert send(0, content[:size]).json() == {"received": size}
+        assert post(client, "/api/files/uploads", wanted).json()["received"] == size
+        assert send(0, content[:size]).json()["error"]["params"] == {"received": size}
+        assert send(size, content[size:]).status_code == 200
+        done = post(client, f"{path}/finish", {})
+        assert done.status_code == 200, done.text
+        assert post(client, f"{path}/finish", {}).json() == done.json()
+        key = done.json()["file"]["key"]
+        attach = {"op": "files.attach", "key": key, "upload_id": done.json()["id"]}
+        change = {"expected_version": 2, "idempotency_key": "http-attach", "summary": "File"}
+        assert post(client, "/api/changes", {**change, "operations": [attach]}).status_code == 200
+
+        download = client.get(f"/api/files/{key}/download")
         assert download.content == content
-        assert download.headers["cache-control"] == "no-store"
+        assert download.headers["cache-control"] == "private, no-cache"
         assert download.headers["content-type"] == "application/octet-stream"
-        assert "filename*=UTF-8''test.txt" in download.headers["content-disposition"]
-        assert other.get(f"/api/attachments/{key}/download").status_code == 404
-        assert len(client.get(path).json()["items"]) == 1
+        assert "filename*=UTF-8''%D0%9F" in download.headers["content-disposition"]
+        shown = client.get(f"/api/files/{key}/view", headers={"Range": "bytes=6-9"})
+        assert (shown.status_code, shown.content) == (206, b"file")
+        assert shown.headers["content-range"] == f"bytes 6-9/{len(content)}"
+        assert shown.headers["x-frame-options"] == "SAMEORIGIN"
+        assert shown.headers["x-content-type-options"] == "nosniff"
+        seen = client.get(f"/api/files/{key}/view", headers={"If-None-Match": shown.headers["etag"]})
+        assert (seen.status_code, seen.content) == (304, b"")
+        assert client.get(f"/api/files/{key}/other").status_code == 404
+        assert other.get(f"/api/files/{key}/download").status_code == 404
+        assert len(client.get("/api/records/first/attachments").json()["items"]) == 1
         assert all(item["kind"] != "attachment" for item in client.get("/api/state").json()["resources"])
-        unsafe = client.post(
-            path,
-            content=b"unsafe-test",
-            headers={**headers, "X-Expected-Version": "3", "X-Idempotency-Key": "unsafe-upload-key"},
-        )
-        assert unsafe.status_code == 422, unsafe.text
-        assert unsafe.json()["error"]["code"] == "file_unsafe"
-        assert client.get("/api/state").json()["household"]["version"] == 3
-        assert client.post(path, content=b"x" * (5 * 1024 * 1024 + 1), headers=headers).status_code == 413
-        archived = post(
-            client,
-            f"/api/attachments/{key}/archive",
-            {"expected_version": 3, "idempotency_key": "archive-upload-key"},
-        )
+        assert client.get("/api/files").json()["used_bytes"] == len(content)
+
+        bad = {**wanted, "size": 11, "idempotency_key": "unsafe-upload-key"}
+        path = f"/api/files/uploads/{post(client, '/api/files/uploads', bad).json()['id']}"
+        assert send(0, b"unsafe-test").status_code == 200
+        unsafe = post(client, f"{path}/finish", {})
+        assert (unsafe.status_code, unsafe.json()["error"]["code"]) == (422, "file_unsafe")
+        assert send(0, b"x" * (size + 1)).status_code == 413
+        assert post(client, "/api/files/empty", {"count": 1, "note": "x" * 300_000}).status_code == 413
+        archive = {"op": "files.archive", "key": key}
+        change = {"expected_version": 3, "idempotency_key": "http-archive", "summary": "File"}
+        archived = post(client, "/api/changes", {**change, "operations": [archive]})
         assert archived.status_code == 200, archived.text
-        assert client.get(f"/api/attachments/{key}/download").status_code == 404
-        assert (
-            post(
-                client,
-                f"/api/changes/{archived.json()['id']}/undo",
-                {"expected_version": 4, "idempotency_key": "undo-upload-key"},
-            ).status_code
-            == 200
-        )
-        assert client.get(f"/api/attachments/{key}/download").content == content
+        assert client.get(f"/api/files/{key}/download").status_code == 404
+        back = {"expected_version": 4, "idempotency_key": "undo-upload-key"}
+        assert post(client, f"/api/changes/{archived.json()['id']}/undo", back).status_code == 200
+        assert client.get(f"/api/files/{key}/download").status_code == 200
+        assert client.get(f"/api/files/{key}/download").content == content
 
 
 def test_removed_items_over_real_http_stay_inside_their_household(server):

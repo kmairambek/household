@@ -5,7 +5,7 @@ import { Agenda } from "./Agenda";
 import { CollectionEditor } from "./CollectionEditor";
 import { Chart } from "./Chart";
 import { useTelegramMainButton } from "../hooks/useTelegramMainButton";
-import { useState, useEffect, useRef } from "react";
+import { useCallback, useState, useEffect, useRef } from "react";
 import type { FormEvent } from "react";
 import {
   Home,
@@ -29,6 +29,7 @@ import type {
   Mutate,
 } from "../types";
 import { FieldInput, FieldValue, writtenValue } from "./Fields";
+import { coverOf, FilePicture, Gallery } from "./Files";
 import { Icon, Empty } from "./ui";
 export function Block({
   component: c,
@@ -221,25 +222,38 @@ export function Block({
             </li>
           ))}
         </ul>
+      ) : c.kind === "gallery" ? (
+        <Gallery type={type} fields={fields} rows={data.rows} onEdit={onEdit} />
       ) : c.kind === "cards" ? (
         <div className="record-cards">
-          {data.rows.map((r) => (
-            <button key={r.key} onClick={() => onEdit(type, r)}>
-              <Icon>
-                <Home size={22} />
-              </Icon>
-              <strong>{format(r.body.data[type.body.title_field])}</strong>
-              {fields
-                .filter((f) => f.key !== type.body.title_field)
-                .slice(0, 3)
-                .map((f) => (
-                  <span key={f.key}>
-                    {f.label}
-                    <b>{entryText(f, r, state)}</b>
+          {data.rows.map((r) => {
+            const cover = coverOf(fields, r);
+            return (
+              <button key={r.key} onClick={() => onEdit(type, r)}>
+                {cover ? (
+                  <span className="card-cover">
+                    <FilePicture file={cover} />
                   </span>
-                ))}
-            </button>
-          ))}
+                ) : (
+                  <Icon>
+                    <Home size={22} />
+                  </Icon>
+                )}
+                <strong>{format(r.body.data[type.body.title_field])}</strong>
+                {fields
+                  .filter(
+                    (f) => f.key !== type.body.title_field && f.kind !== "file",
+                  )
+                  .slice(0, 3)
+                  .map((f) => (
+                    <span key={f.key} className="card-line">
+                      {f.label}
+                      <b>{entryText(f, r, state)}</b>
+                    </span>
+                  ))}
+              </button>
+            );
+          })}
         </div>
       ) : (
         <div className="table-scroll">
@@ -423,6 +437,16 @@ export function RecordForm({
   const [busy, setBusy] = useState(false);
   // Starts every input again after an entry was added.
   const [added, setAdded] = useState(0);
+  const [sending, setSending] = useState<string[]>([]);
+  const waiting = sending.length > 0;
+  const onBusy = useCallback(
+    (field: string, on: boolean) =>
+      setSending((now) => {
+        if (now.includes(field) === on) return now;
+        return on ? [...now, field] : now.filter((other) => other !== field);
+      }),
+    [],
+  );
   const createKey = useRef("r_" + newKey().replaceAll("-", ""));
   // The fields keep the values this form opened with, even when a newer entry arrives behind it.
   const [opened] = useState(record?.version);
@@ -443,12 +467,13 @@ export function RecordForm({
     visible: nativeMainButton && editable,
     priority: 100,
     text: tr(record ? "data.save_changes" : "recordeditor.add"),
-    enabled: editable && !busy,
+    enabled: editable && !busy && !waiting,
     busy,
     onClick: () => formRef.current?.requestSubmit(),
   });
   const submit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    if (waiting) return;
     setBusy(true);
     setError("");
     const form = e.currentTarget;
@@ -502,27 +527,34 @@ export function RecordForm({
           {error}
         </div>
       )}
-      {available.map((f) => (
-        <label
-          className={`field ${f.kind === "boolean" ? "checkbox-field" : ""}`}
-          key={`${record?.key ?? "new"}:${added}:${f.key}`}
-        >
-          {f.label}
-          {f.required && (
-            <span className="required" aria-hidden="true">
-              {" "}
-              *
-            </span>
-          )}
-          <FieldInput
-            field={f}
-            typeKey={type.key}
-            record={record}
-            state={state}
-            editable={editable}
-          />
-        </label>
-      ))}
+      {available.map((f) => {
+        const file = f.kind === "file";
+        // A label sends every click inside it to its input, which would open the file dialog.
+        const Tag = file ? "div" : "label";
+        return (
+          <Tag
+            className={`field ${f.kind === "boolean" ? "checkbox-field" : ""}`}
+            key={`${record?.key ?? "new"}:${added}:${f.key}`}
+            {...(file ? { role: "group", "aria-label": f.label } : {})}
+          >
+            {f.label}
+            {f.required && (
+              <span className="required" aria-hidden="true">
+                {" "}
+                *
+              </span>
+            )}
+            <FieldInput
+              field={f}
+              typeKey={type.key}
+              record={record}
+              state={state}
+              editable={editable}
+              onBusy={onBusy}
+            />
+          </Tag>
+        );
+      })}
       {editable && ownsEntry && (
         <label className="field">
           {tr("visibility.label")}
@@ -540,14 +572,16 @@ export function RecordForm({
       )}
       {editable && (
         <div className="form-actions">
-          <button className="button primary" disabled={busy}>
-            {busy
-              ? tr("data.saving")
-              : record
-                ? tr("data.save_changes")
-                : tr("data.add_value", {
-                    value1: type.body.label.toLowerCase(),
-                  })}
+          <button className="button primary" disabled={busy || waiting}>
+            {waiting
+              ? tr("file.wait")
+              : busy
+                ? tr("data.saving")
+                : record
+                  ? tr("data.save_changes")
+                  : tr("data.add_value", {
+                      value1: type.body.label.toLowerCase(),
+                    })}
             <Check size={15} />
           </button>
           {record && (

@@ -4,19 +4,20 @@
         Referrer-Policy same-origin
         Permissions-Policy "camera=(), microphone=(self), geolocation=()"
     }
-    @ordinary not path /tg /tg/*
+    # A file states its own rules: a PDF may be shown inside this app, and nowhere else.
+    @ordinary not path /tg /tg/* /api/files/*
     header @ordinary {
         Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
         X-Frame-Options DENY
     }
-    @json not path /api/agent/transcribe /api/records/*/attachments
+    @json not path /api/agent/transcribe /api/files/uploads/*/parts
     request_body @json {
         max_size 262144
     }
     request_body /api/agent/transcribe {
         max_size 8388608
     }
-    request_body /api/records/*/attachments {
+    request_body /api/files/uploads/*/parts {
         max_size 5242880
     }
     # Metrics are available only by contacting the API on the internal network.

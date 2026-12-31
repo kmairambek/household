@@ -24,6 +24,7 @@ const equal: Filter["op"][] = ["eq", "ne"];
 const ordered: Filter["op"][] = ["lt", "lte", "gt", "gte"];
 /** The comparisons that make sense for a kind of field. The server refuses the others. */
 export function operators(kind: FieldDef["kind"]): Filter["op"][] {
+  if (kind === "file") return ["is_empty"];
   const middle: Filter["op"][] =
     kind === "text"
       ? [...ordered, "contains"]

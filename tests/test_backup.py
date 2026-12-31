@@ -6,6 +6,7 @@ import os
 import sys
 from datetime import datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
@@ -158,9 +159,11 @@ def test_new_backup_directory_and_optional_pin_are_durable_before_retention(tmp_
         patch.object(backup.shutil, "rmtree", side_effect=remove),
     ):
         result = backup.create_backup(tmp_path, tmp_path / "objects", pin=pin)
-    assert calls[0][0] == "sync" and calls[0][1].startswith(".pending-")
-    assert calls[1] == ("sync", tmp_path.name)
-    assert ("remove", old.name) in calls[2:]
+    # The files, the snapshot that names them, and its place in the list, all before anything is deleted.
+    assert calls[0] == ("sync", "objects")
+    assert calls[1][0] == "sync" and calls[1][1].startswith(".pending-")
+    assert calls[2] == ("sync", tmp_path.name)
+    assert ("remove", old.name) in calls[3:]
     assert result.name.startswith("202")
 
 
@@ -254,7 +257,9 @@ def test_offsite_copy_selects_only_completed_snapshots(tmp_path, monkeypatch):
     (unrelated / "manifest.json").write_text("{}")
     with patch.object(backup, "run") as command:
         backup.sync_offsite(tmp_path)
-    assert command.call_args_list[0].args == ("restic", "backup", str(valid), "--tag", "household")
+    assert command.call_args_list[0].args[:5] == ("restic", "backup", str(valid), "--tag", "household")
+    # A first copy of years of videos over a home connection takes hours, not fifteen minutes.
+    assert command.call_args_list[0].kwargs["timeout"] >= 6 * 3600
     assert (tmp_path / "last-success").exists()
 
 
@@ -267,7 +272,7 @@ def test_offsite_copy_includes_pinned_same_day_checkpoint(tmp_path, monkeypatch)
     backup.prune_backups(tmp_path)
     with patch.object(backup, "run") as command:
         backup.sync_offsite(tmp_path)
-    assert command.call_args_list[0].args == (
+    assert command.call_args_list[0].args[:6] == (
         "restic",
         "backup",
         str(checkpoint),
@@ -275,6 +280,122 @@ def test_offsite_copy_includes_pinned_same_day_checkpoint(tmp_path, monkeypatch)
         "--tag",
         "household",
     )
+
+
+FILES = {
+    "0005a000-0000-4000-8000-000000000001": (b"a photo", "image/jpeg"),
+    "0005a000-0000-4000-8000-000000000002": (b"a video", "video/mp4"),
+}
+
+
+@pytest.fixture
+def household_files(tmp_path):
+    """A database with two files, answered without a database."""
+    objects, root = tmp_path / "objects", tmp_path / "backups"
+    objects.mkdir()
+    rows = []
+    for name, (content, mime) in FILES.items():
+        (objects / name).write_bytes(content)
+        size, checksum = len(content), backup.digest(objects / name)
+        rows.append({"id": name, "size": size, "sha256": checksum, "mime_type": mime})
+    remaining = {name: "1" for name in FILES}
+
+    class FakeSnapshot:
+        id = "test-snapshot"
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def query(self, sql):
+            return json.dumps(rows) if "json_agg" in sql else ""
+
+    def run(*args, **kwargs):
+        if args[0] == "pg_dump":
+            Path(args[-1].removeprefix("--file=")).write_bytes(b"dump")
+        name = next((name for name in FILES if name in args[-1]), None)
+        return SimpleNamespace(stdout=remaining.get(name, "0"))
+
+    with patch.object(backup, "Snapshot", FakeSnapshot), patch.object(backup, "run", side_effect=run):
+        yield SimpleNamespace(objects=objects, root=root, rows=rows, remaining=remaining)
+
+
+def test_snapshots_share_files_that_did_not_change(household_files):
+    home = household_files
+    photo, video = FILES
+    first = backup.create_backup(home.root, home.objects, pin=True)
+    second = backup.create_backup(home.root, home.objects)
+    for name in FILES:
+        assert (first / "objects" / name).stat().st_ino == (second / "objects" / name).stat().st_ino
+        assert (second / "objects" / name).stat().st_mode & 0o777 == 0o600
+    # Removing the older snapshot leaves the newer one whole.
+    backup.unpin_backup(home.root, first.name)
+    backup.prune_backups(home.root)
+    assert not first.exists() and (second / "objects" / video).read_bytes() == b"a video"
+    # A damaged live file cannot replace a good copy, and a damaged copy is never shared.
+    (home.objects / photo).write_bytes(b"a ph0to")
+    third = backup.create_backup(home.root, home.objects)
+    assert (third / "objects" / photo).read_bytes() == b"a photo"
+    (home.objects / photo).write_bytes(b"a photo")
+    (third / "objects" / photo).write_bytes(b"cut")
+    fourth = backup.create_backup(home.root, home.objects)
+    assert (fourth / "objects" / photo).read_bytes() == b"a photo"
+
+
+def test_a_shared_copy_is_read_again_once_a_month(household_files):
+    home = household_files
+    photo = next(iter(FILES))
+    first = backup.create_backup(home.root, home.objects)
+    (first / "objects" / photo).write_bytes(b"a ph0to")
+    row = {key: home.rows[0][key] for key in ("id", "size", "sha256")}
+    earlier = backup.earlier_copies(home.root)
+    shared = [backup.share(row, earlier, home.root / f"copy-{day}", day) for day in range(30)]
+    assert shared.count(False) == 1
+
+
+def test_a_snapshot_says_what_it_leaves_out(household_files, monkeypatch):
+    home = household_files
+    photo, video = FILES
+    monkeypatch.setenv("BACKUP_EXCLUDE_FILES", "video, audio")
+    path = backup.create_backup(home.root, home.objects)
+    manifest = json.loads((path / "manifest.json").read_text())
+    assert [row["id"] for row in manifest["objects"]] == [photo]
+    assert manifest["left_out"]["kinds"] == ["audio", "video"]
+    assert [row["id"] for row in manifest["left_out"]["objects"]] == [video]
+    monkeypatch.setenv("BACKUP_EXCLUDE_FILES", "films")
+    monkeypatch.setattr(sys, "argv", ["backup.py", "--once"])
+    with pytest.raises(SystemExit):
+        backup.main()
+
+
+def test_a_missing_file_stops_the_backup_unless_it_was_deleted_for_good(household_files):
+    home = household_files
+    photo, video = FILES
+    (home.objects / video).unlink()
+    with pytest.raises(RuntimeError, match="missing"):
+        backup.create_backup(home.root, home.objects)
+    assert backup.complete_backups(home.root) == [] and not list(home.root.glob(".pending-*"))
+    home.remaining[video] = "0"
+    path = backup.create_backup(home.root, home.objects)
+    manifest = json.loads((path / "manifest.json").read_text())
+    assert [row["id"] for row in manifest["deleted_meanwhile"]] == [video]
+
+
+def test_restore_check_reads_every_file(household_files):
+    home = household_files
+    path = backup.create_backup(home.root, home.objects)
+    with patch.object(restore, "run") as command:
+        assert restore.verify_backup(path)["objects"] == 2
+        (path / "objects" / next(iter(FILES))).write_bytes(b"a ph0to")
+        command.reset_mock()
+        with pytest.raises(ValueError, match="damaged"):
+            restore.verify_backup(path)
+        (path / "objects" / "extra").write_bytes(b"x")
+        with pytest.raises(ValueError, match="manifest"):
+            restore.verify_backup(path)
+    command.assert_not_called()
 
 
 def test_snapshot_shutdown_kills_stalled_lock_holder():

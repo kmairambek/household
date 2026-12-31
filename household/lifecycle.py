@@ -27,8 +27,7 @@ from .accounts import (
     revoke_device_sessions,
     user_for,
 )
-from .attachment_models import FileObject
-from .attachments import object_path
+from .attachment_models import FileObject, FileUpload
 from .auth_security import clear_budget, password_budget
 from .cloud import forget_member, sent_by, shown
 from .integration_models import Webhook, WebhookDelivery
@@ -49,6 +48,7 @@ from .models import (
     UserPreference,
 )
 from .observability import log_event
+from .storage import incoming_path, remove_file
 
 RETENTION = timedelta(days=7)
 EXPORT_INTERVAL = timedelta(minutes=10)
@@ -368,10 +368,13 @@ def purge_household(household_id, now):
             # Acquire its conflicting lock before touching referenced bytes.
             cursor.execute("LOCK TABLE household_fileobject IN ROW EXCLUSIVE MODE")
     for file_id in FileObject.objects.filter(household=home).values_list("pk", flat=True).iterator():
-        object_path(file_id).unlink(missing_ok=True)
+        remove_file(file_id)
+    for upload_id in FileUpload.objects.filter(household=home).values_list("pk", flat=True):
+        incoming_path(upload_id).unlink(missing_ok=True)
     # Past the restore deadline, missing bytes are safe to retry after a DB or
     # filesystem failure. Keeping the home until success makes cleanup resumable.
     FileObject.objects.filter(household=home).delete()
+    FileUpload.objects.filter(household=home).delete()
     Resource.objects.filter(household=home).delete()
     ChangeSet.objects.filter(household=home).update(undo_of=None)
     ChangeSet.objects.filter(household=home).delete()

@@ -304,6 +304,7 @@ export function QueryControls({
   const dates = fields.filter((f) => ["date", "datetime"].includes(f.kind));
   const numeric = fields.filter((f) => ["money", "number"].includes(f.kind));
   const groups = fields.filter((f) => groupable.includes(f.kind));
+  const sortable = fields.filter((f) => f.kind !== "file");
   const update = (change: Partial<QuerySpec>) => onChange({ ...q, ...change });
   return (
     <fieldset className="query-controls">
@@ -484,7 +485,7 @@ export function QueryControls({
             onChange={(e) => update({ order_by: e.target.value || null })}
           >
             <option value="">{t("editor.none")}</option>
-            {options(fields)}
+            {options(sortable)}
           </select>
         </label>
         <label className="check-label">

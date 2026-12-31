@@ -25,6 +25,7 @@ from .kernel import (
 from .models import Resource
 from .queries import query_fields
 from .references import check_target
+from .storage import kind_of
 
 CONFIG_KINDS = ("type", "page", "query", "relation", "workflow")
 
@@ -57,6 +58,7 @@ def check_type_change(actor, key, old, new):
         # Archived entries count: they can come back.
         check_options(actor, key, field, changed)
         check_limits(actor, key, field, changed)
+        check_accept(actor, key, field, changed)
     for name in fields.keys() - before.keys():
         if fields[name]["required"]:
             refuse(
@@ -105,6 +107,26 @@ def check_limits(actor, type_key, old, new, **only):
         )
 
 
+def check_accept(actor, type_key, old, new, **only):
+    earlier, accept = old.get("accept") or [], new.get("accept") or []
+    if new["kind"] != "file" or not accept or earlier and set(earlier) <= set(accept):
+        return
+    records = set(saved_values(actor, type_key, old["key"], **only).values_list("key", flat=True))
+    kinds = {
+        kind_of(body["mime_type"])
+        for body in resources(actor)
+        .filter(kind="attachment", archived=False, body__field=old["key"])
+        .values_list("body", flat=True)
+        if body["record_key"] in records
+    }
+    if kinds - set(accept):
+        refuse(
+            "accept_in_use",
+            f"{old['label']} already holds other kinds of files. Keep accepting them",
+            field=old["label"],
+        )
+
+
 def check_fields(actor, key, definition):
     """A field that points to a collection needs that collection, and is seen by nobody who cannot see it."""
     for field in definition["fields"]:
@@ -143,6 +165,7 @@ def check_type_undo(actor, obj, before, after, since):
             )
         check_options(actor, obj.key, field, earlier, archived=False)
         check_limits(actor, obj.key, field, earlier, archived=False)
+        check_accept(actor, obj.key, field, earlier, archived=False)
 
 
 def check_page(actor, definition: PageDef):

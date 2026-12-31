@@ -111,6 +111,9 @@ a one-use confirmation bound to the sender and household. Cancel or expiration d
 pending command. The Mini App continues to support microphone capture/upload; if the WebView
 blocks recording, send the voice message to the bot instead. Group free text/voice is ignored.
 
+Photos and videos show inside the Mini App. Downloads and PDF files open in the phone's browser,
+because Telegram cannot save files itself. Files sent to the bot chat are not saved yet.
+
 Personal reminders use the recipient's current permissions and language. A bound group gets
 one digest per household-local day, by default at 08:00. Default quiet hours are 22:00–08:00.
 Delivery rechecks permissions and current linkage before dispatch, retries transient failures

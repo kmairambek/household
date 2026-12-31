@@ -28,7 +28,7 @@ import { ArrangePage } from "./components/ArrangePage";
 import { arranged, shownBlocks, viewOf } from "./personal";
 import { Icon, Empty } from "./components/ui";
 import { errorText, formatDate } from "./utils";
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import {
   Bell,
   Check,
@@ -78,6 +78,8 @@ export default function App() {
   const [mobileNav, setMobileNav] = useState(false);
   const [startEmpty, setStartEmpty] = useState(false);
   const [applyingTemplates, setApplyingTemplates] = useState(false);
+  // Where an entry was opened, so closing it leads back there.
+  const origin = useRef("data");
   const [editing, setEditing] = useState<{
     type: Resource<TypeDef>;
     record?: RecordItem;
@@ -282,11 +284,14 @@ export default function App() {
   const editRecord = (type: Resource<TypeDef>, record?: RecordItem) => {
     setEditing({ type, record });
     setDataType(type.key);
-    if (record) writeRoute(state.household.id, `record:${record.key}`);
+    if (record) {
+      if (!view.startsWith("record:")) origin.current = view;
+      writeRoute(state.household.id, `record:${record.key}`);
+    }
   };
   const closeEditor = (next: typeof editing) => {
     setEditing(next);
-    if (!next && view.startsWith("record:")) navigate("data");
+    if (!next && view.startsWith("record:")) navigate(origin.current);
   };
   const headerAction =
     types.length > 0 && state.member.role !== "viewer" ? (

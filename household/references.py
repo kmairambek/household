@@ -58,7 +58,11 @@ def titles(actor, type_key, keys=None, cloud=False):
 
 
 def add_titles(actor, typ, items, cloud=False):
-    """Name the entries these items point to, and take out links their reader may not follow."""
+    """Name the files and entries these items point to, and take out links their reader may not follow."""
+    if not cloud:
+        from .attachments import add_files
+
+        add_files(actor, typ, items)
     for field in typ.body["fields"]:
         if field["kind"] != "record":
             continue
@@ -179,7 +183,11 @@ def with_names(actor, typ, rows, cloud=False):
     for row in rows:
         data = row["body"]["data"]
         data.update(row.pop("titles", {}))
+        # Files stay between people, whichever model reads the rest.
+        row.pop("files", None)
         for field in typ.body["fields"]:
+            if field["kind"] == "file":
+                data.pop(field["key"], None)
             if field["kind"] == "member" and data.get(field["key"]):
                 data[field["key"]] = people.get(data[field["key"]]) or data[field["key"]]
     return rows

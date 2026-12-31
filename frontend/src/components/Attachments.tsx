@@ -1,16 +1,14 @@
-import { t } from "../i18n";
 import { useEffect, useRef, useState } from "react";
-import { Download, Paperclip, Upload } from "lucide-react";
-import { api, downloadAttachment, newKey, APIError } from "../api";
+import { Paperclip, X } from "lucide-react";
+import { t } from "../i18n";
+import { api, newKey } from "../api";
+import { fileSize } from "../files";
 import { errorText, formatDate } from "../utils";
-import type { State } from "../types";
-type Attachment = {
-  key: string;
-  filename: string;
-  mime_type: string;
-  size: number;
-  created_at: string;
-};
+import type { FileItem, State } from "../types";
+import { FileChooser, useUploads } from "./FileInput";
+import { FilePicture, FileViewer } from "./Files";
+
+/** Files beside an entry, for anything its fields have no place for. */
 export function Attachments({
   recordKey,
   state,
@@ -20,71 +18,50 @@ export function Attachments({
   state: State;
   onChanged: () => Promise<void>;
 }) {
-  const [items, setItems] = useState<Attachment[]>([]);
-  const [enabled, setEnabled] = useState(false);
-  const [maxBytes, setMaxBytes] = useState(5 * 1024 * 1024);
+  const [items, setItems] = useState<FileItem[]>([]);
+  const [open, setOpen] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const mounted = useRef(true);
-  const pending = useRef<{ file: File; key: string; version: number } | null>(
-    null,
-  );
   useEffect(() => {
-    mounted.current = true;
     const controller = new AbortController();
-    void api<{ enabled: boolean; max_bytes: number; items: Attachment[] }>(
+    void api<{ items: FileItem[] }>(
       `/records/${recordKey}/attachments`,
       undefined,
       controller.signal,
     )
       .then((result) => {
-        if (!controller.signal.aborted) {
-          setItems(result.items);
-          setEnabled(result.enabled);
-          setMaxBytes(result.max_bytes);
-        }
+        if (!controller.signal.aborted) setItems(result.items);
       })
       .catch((error) => {
         if (!controller.signal.aborted) setError(errorText(error));
       });
-    return () => {
-      mounted.current = false;
-      controller.abort();
-    };
+    return () => controller.abort();
   }, [recordKey, state.household.version]);
-  const upload = async (file: File) => {
-    if (file.size > maxBytes) {
-      setError(
-        t(
-          "attachments.the_attachment_is_too_large_choose_a_file_smaller_than_5_m",
-        ),
-      );
-      return;
-    }
-    setBusy(true);
-    setError("");
-    if (pending.current?.file !== file)
-      pending.current = {
-        file,
-        key: newKey(),
-        version: state.household.version,
-      };
-    try {
-      await api(`/records/${recordKey}/attachments`, file, undefined, {
-        "X-File-Name": encodeURIComponent(file.name),
-        "X-Expected-Version": String(pending.current.version),
-        "X-Idempotency-Key": pending.current.key,
-      });
-      pending.current = null;
-      if (mounted.current) await onChanged();
-    } catch (error) {
-      if (error instanceof APIError && error.status < 500)
-        pending.current = null;
-      if (mounted.current) setError(errorText(error));
-    } finally {
-      if (mounted.current) setBusy(false);
-    }
+  // A repeated request has to be the same request, also when others saved something meanwhile.
+  const asked = useRef(new Map<string, number>());
+  const save = async (operation: unknown, summary: string, id = newKey()) => {
+    const version = asked.current.get(id) ?? state.household.version;
+    asked.current.set(id, version);
+    await api("/changes", {
+      protocol: "household.v1",
+      expected_version: version,
+      idempotency_key: id,
+      summary: summary.slice(0, 240),
+      operations: [operation],
+    });
+    await onChanged();
   };
+  const uploads = useUploads(
+    ({ id, file }) =>
+      save(
+        { op: "files.attach", key: file.key, upload_id: id },
+        t("file.added", { name: file.filename }),
+        `attach_${id}`,
+      ),
+    recordKey,
+  );
+  const editable = state.member.role !== "viewer";
+  if (!state.files?.enabled && !items.length && !error) return null;
   return (
     <section className="attachments">
       <hr />
@@ -102,94 +79,64 @@ export function Attachments({
           {error}
         </p>
       )}
-      {!enabled ? (
-        <p>
-          {t("attachments.attachments_are_not_enabled_on_this_installation")}
-        </p>
-      ) : (
-        <>
-          {state.member.role !== "viewer" && (
-            <label className="button secondary attachment-upload">
-              <Upload size={16} />
-              {t("attachments.upload_a_file")}
-              <input
-                type="file"
-                accept="application/pdf,image/png,image/jpeg,text/plain,text/csv,.csv"
-                disabled={busy}
-                onChange={(e) => {
-                  const file = e.target.files?.[0];
-                  e.target.value = "";
-                  if (file) void upload(file);
-                }}
-              />
-            </label>
-          )}
-          {pending.current && !busy && (
-            <button
-              className="button text"
-              onClick={() => void upload(pending.current!.file)}
-            >
-              {t("attachments.retry_upload")}
-            </button>
-          )}
-          <small>
-            {t(
-              "attachments.pdf_png_jpeg_plain_text_or_csv_up_to_5_mb_files_are_scanne",
-            )}
-          </small>
-          <div className="management-list">
-            {items.map((item) => (
-              <div className="management-row" key={item.key}>
-                <div className="grow">
-                  <strong>{item.filename}</strong>
-                  <small>
-                    {new Intl.NumberFormat(
-                      document.documentElement.lang,
-                    ).format(Math.ceil(item.size / 1024))}{" "}
-                    {t("attachments.kb")}{" "}
-                    {formatDate(item.created_at, state.household)}
-                  </small>
-                </div>
+      {items.length > 0 && (
+        <ul className="file-list">
+          {items.map((item, index) => (
+            <li key={item.key}>
+              <button
+                type="button"
+                aria-label={t("file.open", { name: item.filename })}
+                onClick={() => setOpen(index)}
+              >
+                <FilePicture file={item} />
+              </button>
+              <span className="grow">
+                {item.filename}
+                <small>
+                  {item.missing ? t("file.gone") : fileSize(item.size)} ·{" "}
+                  {formatDate(item.created_at, state.household)}
+                  {item.scanned === false && ` · ${t("file.not_scanned")}`}
+                </small>
+              </span>
+              {editable && (
                 <button
+                  type="button"
                   className="icon-button"
-                  aria-label={t("attachments.download_value", {
-                    value1: item.filename,
-                  })}
-                  onClick={() =>
-                    void downloadAttachment(item.key, item.filename).catch(
-                      (e) => setError(errorText(e)),
+                  disabled={busy}
+                  aria-label={t("file.remove", { name: item.filename })}
+                  title={t("file.remove", { name: item.filename })}
+                  onClick={() => {
+                    setBusy(true);
+                    setError("");
+                    void save(
+                      { op: "files.archive", key: item.key },
+                      t("file.removed", { name: item.filename }),
                     )
-                  }
+                      .catch((e) => setError(errorText(e)))
+                      .finally(() => setBusy(false));
+                  }}
                 >
-                  <Download size={16} />
+                  <X size={17} />
                 </button>
-                {state.member.role !== "viewer" && (
-                  <button
-                    className="button text"
-                    disabled={busy}
-                    onClick={async () => {
-                      setBusy(true);
-                      setError("");
-                      try {
-                        await api(`/attachments/${item.key}/archive`, {
-                          expected_version: state.household.version,
-                          idempotency_key: newKey(),
-                        });
-                        if (mounted.current) await onChanged();
-                      } catch (error) {
-                        if (mounted.current) setError(errorText(error));
-                      } finally {
-                        if (mounted.current) setBusy(false);
-                      }
-                    }}
-                  >
-                    {t("attachments.archive")}
-                  </button>
-                )}
-              </div>
-            ))}
-          </div>
-        </>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {editable && state.files?.enabled && (
+        <FileChooser
+          label={t("attachments.upload_a_file")}
+          state={state}
+          uploads={uploads}
+          room={20 - items.length}
+        />
+      )}
+      {open !== null && items[open] && (
+        <FileViewer
+          items={items.map((file) => ({ file }))}
+          start={open}
+          onClose={() => setOpen(null)}
+        />
       )}
     </section>
   );

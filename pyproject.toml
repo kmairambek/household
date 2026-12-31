@@ -14,6 +14,7 @@ dependencies = [
     "pydantic>=2.11,<3",
     "webauthn>=3.1,<4",
     "sentry-sdk>=2,<3",
+    "pi-heif>=1.4,<2",
 ]
 
 [dependency-groups]

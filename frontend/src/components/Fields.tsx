@@ -11,7 +11,10 @@ import {
   moneyInput,
   personName,
 } from "../utils";
+import { filesOf } from "../files";
 import type { FieldDef, QueryResult, RecordItem, State } from "../types";
+import { FileInput } from "./FileInput";
+import { FileThumbs } from "./Files";
 
 /** Sent back by a form when a link its reader cannot see stays as it is. */
 const KEEP = "__keep__";
@@ -28,6 +31,8 @@ export function FieldValue({
   state: State;
 }) {
   const value = record.body.data[field.key];
+  if (field.kind === "file")
+    return <FileThumbs files={filesOf(record, field.key)} />;
   if (field.kind === "link" && value)
     return (
       <OpenLink address={String(value)}>
@@ -304,12 +309,15 @@ export function FieldInput({
   record,
   state,
   editable,
+  onBusy,
 }: {
   field: FieldDef;
   typeKey: string;
   record?: RecordItem;
   state: State;
   editable: boolean;
+  /** A form waits with saving while files are on their way. */
+  onBusy?: (field: string, busy: boolean) => void;
 }) {
   const saved = record?.body.data[f.key];
   if (f.kind === "record")
@@ -319,6 +327,16 @@ export function FieldInput({
         record={record}
         state={state}
         disabled={!editable}
+      />
+    );
+  if (f.kind === "file")
+    return (
+      <FileInput
+        field={f}
+        saved={filesOf(record, f.key)}
+        state={state}
+        disabled={!editable}
+        onBusy={onBusy}
       />
     );
   if (f.kind === "tags")
@@ -399,9 +417,9 @@ export function writtenValue(field: FieldDef, form: FormData, state: State) {
   if (field.kind === "boolean") return raw === "on";
   if (raw === null || raw === KEEP) return undefined;
   const text = String(raw);
-  if (field.kind === "tags") {
-    const tags = JSON.parse(text) as string[];
-    return tags.length ? tags : null;
+  if (field.kind === "tags" || field.kind === "file") {
+    const list = JSON.parse(text) as string[];
+    return list.length ? list : null;
   }
   if (text === "") return null;
   if (field.kind === "money") return moneyInput(text);

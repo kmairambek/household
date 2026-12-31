@@ -3,7 +3,7 @@
 
 uv run python scripts/eval_assistant.py --model qwen3:4b                    # dashboards
 uv run python scripts/eval_assistant.py --model qwen3:4b --suite purposes   # new collections
-uv run python scripts/eval_assistant.py --model qwen3:4b --suite fields     # people, links, tags, limits
+uv run python scripts/eval_assistant.py --model qwen3:4b --suite fields     # people, links, tags, limits, files
 Uses the production intent, model, compiler, and kernel path. No model responses are mocked.
 """
 

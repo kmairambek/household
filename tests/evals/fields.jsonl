@@ -5,3 +5,5 @@
 {"id": 5, "locale": "en", "page": "home", "request": "Add a bar chart to this page that counts chores by whose turn it is.", "group_by": "turn"}
 {"id": 6, "locale": "en", "request": "Track restaurants we like: name, several cuisines as tags, the website and a rating from 1 to 5.", "kinds": ["text", "tags", "link", "number"], "limits": [1, 5]}
 {"id": 7, "locale": "ru", "request": "Заведи список домашних дел: что сделать, кто из нашей семьи делает и до какого дня.", "kinds": ["text", "member", "date"]}
+{"id": 8, "locale": "en", "request": "Keep our car receipts: what it was for, the amount, the date and a photo of the receipt.", "kinds": ["text", "money", "date", "file"]}
+{"id": 9, "locale": "ru", "request": "Сделай галерею детских рисунков: название, кто нарисовал и фото рисунка.", "kinds": ["text", "file"], "block": "gallery"}

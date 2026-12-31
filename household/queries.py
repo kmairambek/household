@@ -94,6 +94,7 @@ OPERATORS = {
     "record": ("eq", "ne", "contains", "in", "is_empty"),
     "member": ("eq", "ne", "in", "is_empty"),
     "boolean": ("eq", "ne", "in", "is_empty"),
+    "file": ("is_empty",),
 }
 ORDERED = ("eq", "ne", "lt", "lte", "gt", "gte", "in", "is_empty")
 GROUPED = ("choice", "text", "boolean", "date", "datetime", "tags", "member", "record")
@@ -141,6 +142,8 @@ def validate_query(actor, query):
             fail("invalid_query", "Group by a categorical or date field")
         if (kind in ("date", "datetime")) != bool(query.group_by.bucket):
             fail("invalid_query", "Date grouping requires a bucket; categorical grouping cannot use one")
+    if query.order_by and fields[query.order_by]["kind"] == "file":
+        fail("invalid_query", "Entries cannot be sorted by a file")
     for pred in query.where:
         if pred.op != "is_empty":
             check_operand(fields[pred.field], pred)
@@ -166,6 +169,7 @@ def visible_entries(actor, type_key):
 
 def entries_with_text(actor, typ, text, limit):
     """Entries where any shown value this person may read contains the text, matching titles first."""
+    from .attachments import file_names
     from .kernel import field_visible, serialize
     from .references import add_titles, choices
 
@@ -173,17 +177,23 @@ def entries_with_text(actor, typ, text, limit):
     fields = [
         field
         for field in sorted(typ.body["fields"], key=lambda f: f["key"] != title)
-        if field["kind"] in ("text", "choice", "tags", "link", "member", "record") and not field.get("hidden")
+        if field["kind"] in ("text", "choice", "tags", "link", "member", "record", "file")
+        and not field.get("hidden")
     ]
     names = {f["key"]: choices(actor, f) for f in fields if f["kind"] in ("member", "record")}
+
+    rows = visible_entries(actor, typ.key)
+    files = file_names(actor, fields, rows)
 
     def written(field, value):
         if field["key"] in names:
             return names[field["key"]].get(value, "")
+        if field["kind"] == "file":
+            value = [files.get(key, "") for key in value]
         return "\n".join(value) if isinstance(value, list) else value
 
     found = []
-    for row in visible_entries(actor, typ.key):
+    for row in rows:
         for field in fields:
             value = row.body["data"].get(field["key"])
             if value is None or not field_visible(actor, field, row.owner_id):

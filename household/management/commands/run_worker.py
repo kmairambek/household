@@ -24,6 +24,12 @@ def purge_assistant():
     return purge_requests()
 
 
+def purge_files():
+    from household.attachments import purge_files
+
+    return purge_files()
+
+
 class WorkerSchedule:
     """Elapsed-time deadlines survive variable polling, model and speech work."""
 
@@ -69,6 +75,12 @@ def worker_cycle(cycles=0, once=False, schedule=None):
     if schedule.due("assistant", 3600, force=once):
         try:
             purge_assistant()
+        except Exception as exc:
+            failed = True
+            capture_error(exc, source="worker")
+    if schedule.due("files", 3600, force=once):
+        try:
+            purge_files()
         except Exception as exc:
             failed = True
             capture_error(exc, source="worker")

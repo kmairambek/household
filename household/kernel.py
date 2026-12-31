@@ -61,8 +61,10 @@ def readable(actor, obj, cloud=False):
     if obj.archived:
         return False
     if obj.kind == "attachment":
+        from .attachments import readable_field
+
         parent = resources(actor).filter(kind="record", key=obj.body["record_key"]).first()
-        return bool(not cloud and parent and readable(actor, parent))
+        return bool(not cloud and parent and readable(actor, parent) and readable_field(actor, obj))
     if obj.kind == "record":
         typ = resources(actor).filter(kind="type", key=obj.body["type_key"], archived=False).first()
         return bool(
@@ -135,7 +137,12 @@ def serialize(actor, obj, cloud=False, *, record_type=None):
         body["fields"] = [f for f in body["fields"] if field_visible(actor, f, obj.owner_id, cloud)]
     if obj.kind == "record":
         typ = record_type or get_resource(actor, "type", body["type_key"])
-        allowed = {f["key"] for f in typ.body["fields"] if field_visible(actor, f, obj.owner_id, cloud)}
+        allowed = {
+            f["key"]
+            for f in typ.body["fields"]
+            # Files never leave this server, and neither does which ones there are.
+            if field_visible(actor, f, obj.owner_id, cloud) and not (cloud and f["kind"] == "file")
+        }
         body["data"] = {k: v for k, v in body["data"].items() if k in allowed}
     return {
         "kind": obj.kind,
@@ -171,6 +178,16 @@ def tag_list(value):
             for tag in value
         )
         and len({tag.casefold() for tag in value}) == len(value)
+    )
+
+
+def file_keys(value):
+    """Which files an entry holds. Whether this person may use them is checked when they are placed."""
+    return (
+        isinstance(value, list)
+        and 1 <= len(value) <= 20
+        and all(isinstance(key, str) and re.fullmatch(r"file_[0-9a-f]{32}", key) for key in value)
+        and len(set(value)) == len(value)
     )
 
 
@@ -226,6 +243,8 @@ def validate_value(field, value):
             valid = False
     elif kind == "tags":
         valid = tag_list(value)
+    elif kind == "file":
+        valid = file_keys(value)
     elif kind == "link":
         valid = web_address(value)
     elif kind == "member":
@@ -242,6 +261,7 @@ def validate_value(field, value):
             "link": 'Use a complete web address that starts with "https://".',
             "member": "Use the key of a member of this household.",
             "record": "Use the key of an entry in the linked collection.",
+            "file": "Only a person can add files, on a screen.",
         }.get(kind, "")
         if not field["required"]:
             hint += (
@@ -321,6 +341,7 @@ def transaction_actor(actor):
     if not current:
         fail("unauthorized", "Membership is no longer active", 401)
     current.household = home
+    current.device = getattr(actor, "device", None)
     if connection.vendor == "postgresql":
         with connection.cursor() as cursor:
             cursor.execute("SET LOCAL statement_timeout = '5000ms'")
@@ -336,17 +357,6 @@ def replay(actor, key, request_hash):
         return receipt(old)
 
 
-def require_attachment_capacity(actor, body, key):
-    if (
-        resources(actor)
-        .filter(kind="attachment", archived=False, body__record_key=body["record_key"])
-        .exclude(key=key)
-        .count()
-        >= 20
-    ):
-        fail("file_limit", "A record can have at most 20 active attachments.", 422, {"limit": 20})
-
-
 def write_resource(actor, kind, key, body, changes, create=False, archived=False):
     old = resources(actor).filter(kind=kind, key=key).first()
     if create and old:
@@ -354,7 +364,9 @@ def write_resource(actor, kind, key, body, changes, create=False, archived=False
     if old:
         require_write(actor, old)
     if kind == "attachment" and not archived and (old is None or old.archived):
-        require_attachment_capacity(actor, body, key)
+        from .attachments import require_room
+
+        require_room(actor, body, key)
     before = snapshot(old)
     obj = old or Resource(household_id=actor.household_id, kind=kind, key=key, owner=actor)
     obj.body, obj.archived, obj.version = body, archived, actor.household.version + 1
@@ -403,6 +415,7 @@ def check_read_version(home, version):
 
 
 def execute_op(actor, op, changes):
+    from .attachments import apply_file_op, place_files
     from .configuration import (
         apply_config_op,
         check_fields,
@@ -443,6 +456,7 @@ def execute_op(actor, op, changes):
         require_write(actor, stub)
         validate_data(actor, typ, op.data, actor.id, op.data.keys())
         write_resource(actor, "record", op.key, body, changes, create=True)
+        place_files(actor, typ, op.key, op.data, None, changes)
     elif name == "records.update":
         obj = get_resource(actor, "record", op.key)
         require_write(actor, obj)
@@ -453,15 +467,10 @@ def execute_op(actor, op, changes):
                 fail("visibility_owner", "Only the person who added this can change who sees it", 403)
             body["visibility"] = op.visibility
             require_write(actor, Resource(kind="record", body=body, owner=actor))
-        validate_data(
-            actor,
-            get_resource(actor, "type", body["type_key"]),
-            body["data"],
-            obj.owner_id,
-            op.data.keys(),
-            obj.body["data"],
-        )
+        typ, earlier = get_resource(actor, "type", body["type_key"]), obj.body["data"]
+        validate_data(actor, typ, body["data"], obj.owner_id, op.data.keys(), earlier)
         write_resource(actor, "record", op.key, body, changes)
+        place_files(actor, typ, op.key, body["data"], earlier, changes)
     elif name in ("records.archive", "records.restore"):
         obj = get_resource(actor, "record", op.key, archived=True)
         require_write(actor, obj)
@@ -470,8 +479,6 @@ def execute_op(actor, op, changes):
             validate_data(actor, typ, obj.body["data"], obj.owner_id, ())
         write_resource(actor, "record", op.key, obj.body, changes, archived=name == "records.archive")
     elif name.startswith("files."):
-        from .attachments import apply_file_op
-
         apply_file_op(actor, op, changes)
     elif name.startswith("config."):
         apply_config_op(actor, op, changes)
@@ -636,7 +643,9 @@ def undo(actor, change_id, request: UndoRequest):
             obj.owner_id = item["before"]["owner_id"]
             obj.archived = item["before"]["archived"]
         if obj.kind == "attachment" and not obj.archived:
-            require_attachment_capacity(actor, obj.body, obj.key)
+            from .attachments import require_room
+
+            require_room(actor, obj.body, obj.key)
         obj.version = home.version + 1
         obj.save()
         inverses.append({"kind": obj.kind, "key": obj.key, "before": replaced, "after": snapshot(obj)})

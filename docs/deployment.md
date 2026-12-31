@@ -65,10 +65,22 @@ automatically detects language; `locale` forces the resolved language, `off` omi
 Allowed models: `tiny`, `base`, `small`, and their `.en` variants. Recording on phones requires
 HTTPS; audio upload remains available where microphone access is unavailable.
 
-For private attachments, set `ATTACHMENTS_ENABLED=true` and add `--profile attachments`.
-ClamAV must report healthy; scans fail closed. Its official image is pinned and amd64-only,
-so Apple Silicon local runs use emulation. Files live in the private `file_objects` volume,
-never in public static files. The backup service always includes referenced objects.
+For photos, videos and files, set `ATTACHMENTS_ENABLED=true` and add `--profile attachments`.
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `FILE_MAX_MB` | 500 | Largest single file |
+| `FILE_QUOTA_GB` | 20 | Room for all files of one household, removed ones included |
+| `FILE_SCANNER` | `clamav` | `off` accepts unchecked files and says so beside each one |
+| `BACKUP_EXCLUDE_FILES` | empty | Kinds the backup leaves out: `image`, `video`, `audio`, `pdf`, `text` |
+
+ClamAV must report healthy; while it does not answer, uploads are refused. Its official image is pinned
+and runs on Intel and ARM. It needs about 1 GB of memory and up to 3 GB while it reloads its signatures.
+On an ARM test machine it checked a 95 MB file in 7 seconds and a 300 MB video in 10.
+
+Files live in the private `file_objects` volume, never in public static files. A custom proxy must allow
+request bodies of 5 MB on `/api/files/uploads/*/parts` and must not add its own `X-Frame-Options` or
+content policy to `/api/files/*`; the app sends stricter ones and needs PDF files to open in a frame.
 
 For optional error tracking, set `SENTRY_DSN` and `SENTRY_ENVIRONMENT`. The integration
 uses an allowlist that removes user data, request content, headers, breadcrumbs and exception

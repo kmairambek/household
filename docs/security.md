@@ -46,7 +46,18 @@ Registration intentionally reports that an existing username is unavailable. Use
 
 Client addresses are taken from the socket peer unless that peer is in `TRUSTED_PROXY_CIDRS`. The bundled Caddy proxy replaces `X-Real-IP` with the connection address; callers cannot choose their throttle bucket through a forwarded header. The API port must remain internal, and a custom proxy must preserve this overwrite policy.
 
-An opted-in offline snapshot is readable by someone with access to that browser profile. No server can revoke a disconnected copy until the device reconnects. Logout and known household/member/role changes clear cached data. Use this feature only on a trusted device. The private attachment store is not cached for offline use.
+An opted-in offline snapshot is readable by someone with access to that browser profile. No server can revoke a disconnected copy until the device reconnects. Logout and known household/member/role changes clear cached data. Use this feature only on a trusted device. Files are not part of the offline copy.
+
+## Photos, videos and files
+
+- **Type.** The content decides, not the name or what the browser claims. Accepted: PNG, JPEG, WebP, HEIC, MP4, MOV, WebM, MP3, M4A, OGG, WAV, PDF, plain text and CSV. SVG, HTML and Office files are refused. Photos over 60 million pixels are refused before they are decoded.
+- **Antivirus.** Every file is scanned before it can be used, and a scanner that does not answer means no upload. ClamAV reads at most 95 MB at a time. Larger photos, PDFs and texts are refused. Larger **recordings are scanned in overlapping pieces of 95 MB**. This finds known signatures inside a piece, but it is weaker than one scan of the whole file.
+- **Without antivirus.** `FILE_SCANNER=off` accepts files unchecked. The app says "Not checked for viruses" beside each of them. Choose it only when you know what that means.
+- **Location.** The pictures shown in the app contain no camera or location data. **The original stays as it was uploaded**, so a downloaded photo or video can still tell where it was taken.
+- **Access.** Each request checks the current permission. Answers are private, revalidated on every use and never kept by a shared cache. Signing out clears the browser's cache. Files are sent with `nosniff` and their own restrictive policy, and only pictures, recordings, PDF and text are shown inside the app.
+- **Telegram tickets.** Inside Telegram an address contains a signed ticket for one file and one session. It works for 12 hours and stops when the session or the membership ends. Whoever has the address in that time can open the file, so do not pass it on.
+- **Models.** No file, picture or file content is ever sent to a model, on this server or in the cloud. The assistant sees only that a field holds files.
+- **Deleting for good.** An owner can delete removed files. This cannot be undone. Older backups still contain them until those backups expire.
 
 
 ## Telegram and account lifecycle
@@ -85,7 +96,7 @@ invitations and outbound bindings do not automatically revive on restore. A sole
 transfer ownership, or wait for deletion/purge, before account deletion.
 
 Backups retain 14 daily and 8 weekly recovery points independently of live deletion. Older
-snapshots can contain deleted data. When restoring a snapshot, reapply later deletion/revocation
+snapshots can contain deleted data and deleted files. When restoring a snapshot, reapply later deletion/revocation
 requests before reopening the service. Store dumps, private `.env` and restic keys securely;
 see [the operations runbook](runbook.md).
 

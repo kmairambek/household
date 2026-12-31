@@ -53,6 +53,8 @@ def parse_value(field, value, known):
     kind = field["kind"]
     if kind == "tags":
         return [tag for tag in (" ".join(part.split()) for part in value.split(",")) if tag] or None
+    if kind == "file":
+        fail("csv_files", "Files cannot be imported. Leave that column out.", 422, {"field": field["key"]})
     if kind in ("member", "record"):
         # The export writes an apostrophe before text a spreadsheet would run as a formula.
         guarded = value.startswith("'") and value[1:].lstrip().startswith(FORMULA)
@@ -97,11 +99,13 @@ def export_rows(actor, type_key):
                 value = ""
             elif isinstance(value, bool):
                 value = "true" if value else "false"
+            elif field["kind"] == "file":
+                value = ", ".join(file["filename"] for file in row["files"][field["key"]])
             elif isinstance(value, list):
                 value = ", ".join(value)
             if (
                 isinstance(value, str)
-                and field["kind"] in ("text", "choice", "tags", "member", "record")
+                and field["kind"] in ("text", "choice", "tags", "member", "record", "file")
                 and value.lstrip().startswith(FORMULA)
             ):
                 value = "'" + value  # spreadsheet formula injection protection

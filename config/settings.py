@@ -4,7 +4,7 @@ from pathlib import Path
 import dj_database_url
 from django.core.exceptions import ImproperlyConfigured
 
-from .environment import env_bool, env_choice, env_list
+from .environment import env_bool, env_choice, env_int, env_list
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 DEBUG = env_bool("DJANGO_DEBUG")
@@ -63,9 +63,9 @@ SECURE_HSTS_INCLUDE_SUBDOMAINS = True
 SECURE_HSTS_PRELOAD = True
 SECURE_CONTENT_TYPE_NOSNIFF = True
 SECURE_REFERRER_POLICY = "same-origin"
-# Audio has a separate 8 MB path limit; all JSON endpoints retain 256 KB.
+# The proxy allows 8 MB for a voice recording, 5 MB for one part of a file and 256 KB for anything else.
 DATA_UPLOAD_MAX_MEMORY_SIZE = 8 * 1024 * 1024
-BOLT_MAX_REQUEST_BODY_SIZE = 8 * 1024 * 1024
+BOLT_MAX_UPLOAD_SIZE = 8 * 1024 * 1024
 BOLT_DEFAULT_API = "household.api:api"
 HOUSEHOLD_REGISTRATION = env_bool("HOUSEHOLD_REGISTRATION")
 # An operator-configured endpoint; never supplied by a model or HTTP caller.
@@ -109,6 +109,11 @@ WEBAUTHN_RP_NAME = os.environ.get("WEBAUTHN_RP_NAME", "Household").strip()
 WEBAUTHN_ORIGINS = env_list("WEBAUTHN_ORIGINS", "http://localhost:8088")
 ATTACHMENTS_ENABLED = env_bool("ATTACHMENTS_ENABLED")
 ATTACHMENT_ROOT = os.environ.get("ATTACHMENT_ROOT", "/var/lib/household/objects")
+# Every file is scanned before anybody can open it. "off" is the operator's own decision, for a small
+# server without the scanner. The app then says next to each new file that it was not checked.
+FILE_SCANNER = env_choice("FILE_SCANNER", ("clamav", "off"), "clamav")
+FILE_MAX_MB = env_int("FILE_MAX_MB", 500, 1, 10_000)
+FILE_QUOTA_GB = env_int("FILE_QUOTA_GB", 20, 1, 100_000)
 CLAMAV_HOST = os.environ.get("CLAMAV_HOST", "clamav").strip()
 CLAMAV_PORT = int(os.environ.get("CLAMAV_PORT", "3310"))
 

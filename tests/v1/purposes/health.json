@@ -291,7 +291,7 @@
                 "kind": "file",
                 "accept": [
                   "image",
-                  "document"
+                  "pdf"
                 ]
               }
             ],
@@ -301,11 +301,7 @@
             }
           }
         }
-      ],
-      "gap": {
-        "run": 5,
-        "blocked_by": "fields.3.kind"
-      }
+      ]
     },
     {
       "id": "every_eight_hours",

@@ -5,6 +5,7 @@ import { api } from "../api";
 import { errorText, formatDate } from "../utils";
 import { restoreOperations } from "../configuration";
 import type { RemovedItem } from "../configuration";
+import { FileSpace } from "./FileSpace";
 import { Empty } from "./ui";
 import type { Mutate, State } from "../types";
 
@@ -51,50 +52,61 @@ export function RemovedItems({
     }
   };
   return (
-    <section className="panel settings-panel">
-      {error && (
-        <p className="error" role="alert">
-          {error}
-        </p>
-      )}
-      {!result ? (
-        !error && <p className="subtle">{t("data.loading")}</p>
-      ) : result.items.length === 0 ? (
-        <Empty title={t("removed.empty")} detail={t("removed.empty_detail")} />
-      ) : (
-        <div className="management-list">
-          {result.items.map((item) => {
-            const also = item.needs
-              .filter((need) => need.kind !== "query")
-              .map((need) => need.label);
-            return (
-              <div className="management-row" key={`${item.kind}:${item.key}`}>
-                <div className="grow">
-                  <strong>{item.label}</strong>
-                  <small>
-                    {item.in || t(`removed.kind_${item.kind}`)} ·{" "}
-                    {formatDate(item.removed_at, state.household, true)}
-                    {also.length > 0 &&
-                      ` · ${t("removed.also", { names: also.join(", ") })}`}
-                  </small>
-                </div>
-                <button
-                  className="button secondary"
-                  disabled={busy}
-                  aria-label={t("removed.restore_named", { name: item.label })}
-                  onClick={() => void restore(item)}
+    <>
+      <section className="panel settings-panel">
+        {error && (
+          <p className="error" role="alert">
+            {error}
+          </p>
+        )}
+        {!result ? (
+          !error && <p className="subtle">{t("data.loading")}</p>
+        ) : result.items.length === 0 ? (
+          <Empty
+            title={t("removed.empty")}
+            detail={t("removed.empty_detail")}
+          />
+        ) : (
+          <div className="management-list">
+            {result.items.map((item) => {
+              const also = item.needs
+                .filter((need) => need.kind !== "query")
+                .map((need) => need.label);
+              return (
+                <div
+                  className="management-row"
+                  key={`${item.kind}:${item.key}`}
                 >
-                  <RotateCcw size={15} />
-                  {t("activity.restore")}
-                </button>
-              </div>
-            );
-          })}
-        </div>
-      )}
-      {result?.truncated && (
-        <p className="panel-footnote">{t("removed.truncated")}</p>
-      )}
-    </section>
+                  <div className="grow">
+                    <strong>{item.label}</strong>
+                    <small>
+                      {item.in || t(`removed.kind_${item.kind}`)} ·{" "}
+                      {formatDate(item.removed_at, state.household, true)}
+                      {also.length > 0 &&
+                        ` · ${t("removed.also", { names: also.join(", ") })}`}
+                    </small>
+                  </div>
+                  <button
+                    className="button secondary"
+                    disabled={busy}
+                    aria-label={t("removed.restore_named", {
+                      name: item.label,
+                    })}
+                    onClick={() => void restore(item)}
+                  >
+                    <RotateCcw size={15} />
+                    {t("activity.restore")}
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        )}
+        {result?.truncated && (
+          <p className="panel-footnote">{t("removed.truncated")}</p>
+        )}
+      </section>
+      <FileSpace state={state} />
+    </>
   );
 }

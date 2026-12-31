@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+**Photos, videos and files.** A collection can have a field for photos, videos, sound recordings, PDF or
+text files, up to 500 MB each. iPhone photos work. Large files go in parts and continue after a lost
+connection. Pictures open inside the app, videos play before they are fully loaded, and a page can show
+everything as a gallery. Pictures shown in the app contain no location; the original keeps it.
+
+**Room for files.** The default is 20 GB per household, set in `.env`. Owners can see how much removed files
+take and delete those for good.
+
+**Backups of large libraries.** Unchanged files are linked instead of copied, and people can keep working
+during a backup. Older backups stay valid.
+
+**Closing an entry** leads back to the page it was opened from.
+
+**Before upgrading:** the antivirus image changed to the official one for Intel and ARM. New settings:
+`FILE_MAX_MB`, `FILE_QUOTA_GB`, `FILE_SCANNER`, `BACKUP_EXCLUDE_FILES`. The routes under
+`/api/records/<key>/attachments` that upload and download were replaced by `/api/files`. A custom proxy needs
+the two changes named in docs/deployment.md. Voice recordings over 1 MB failed before; they work now.
+
 **Fields that fit real life.** A field can hold a person, an entry from another collection, several tags
 or a web address, and a number can have a lowest and highest value. Lists, forms, filters, charts, search,
 CSV and the assistant all understand them. The title of an entry somebody may not read is never shown.

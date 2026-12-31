@@ -81,10 +81,6 @@
         "filename": "scan.pdf",
         "prefix_hex": "255044462d312e370a",
         "megabytes": 12
-      },
-      "gap": {
-        "run": 5,
-        "blocked_by": "file_size"
       }
     },
     {
@@ -94,10 +90,6 @@
         "filename": "IMG_0001.HEIC",
         "prefix_hex": "0000001866747970686569630000000068656963",
         "megabytes": 2
-      },
-      "gap": {
-        "run": 5,
-        "blocked_by": "file_type"
       }
     },
     {

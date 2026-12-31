@@ -304,6 +304,46 @@
       "want": "Browse films as a wall of posters",
       "operations": [
         {
+          "op": "schema.put_type",
+          "key": "film",
+          "definition": {
+            "label": "Film",
+            "plural": "Films",
+            "title_field": "title",
+            "fields": [
+              {
+                "key": "title",
+                "label": "Title",
+                "kind": "text",
+                "required": true
+              },
+              {
+                "key": "year",
+                "label": "Year",
+                "kind": "number"
+              },
+              {
+                "key": "watched",
+                "label": "Watched",
+                "kind": "boolean"
+              },
+              {
+                "key": "seen_on",
+                "label": "Seen on",
+                "kind": "date"
+              },
+              {
+                "key": "poster",
+                "label": "Poster",
+                "kind": "file",
+                "accept": [
+                  "image"
+                ]
+              }
+            ]
+          }
+        },
+        {
           "op": "ui.put_page",
           "key": "films",
           "definition": {
@@ -318,11 +358,7 @@
             ]
           }
         }
-      ],
-      "gap": {
-        "run": 5,
-        "blocked_by": "components.0.kind"
-      }
+      ]
     },
     {
       "id": "past_first_page",

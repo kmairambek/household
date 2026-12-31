@@ -63,6 +63,8 @@ and `query_rows` with the same permissions as a cloud model: nothing sealed, and
 - `Member`: one user's role in one household, active flag and unique membership. A user may join multiple households; a session selects one.
 - `HouseholdInvite`, `DeviceSession`, `APIToken`: expiring single-use invitations, revocable device sessions, scoped external capabilities. Secret tokens are hashed; device metadata never returns a login cookie.
 - `Resource`: an indexed `(household, kind, key)` document with owner, JSONB body, archive flag, and `version`, the household version that last changed it. Kinds: type, record, relation, edge, page, query, workflow, theme, attachment, view. A `view` is one person's arrangement of a page; only its owner can read it.
+- `FileObject`: where the bytes of one saved file are, with its size, kind, scan result and small pictures. The bytes live in a private volume under random names.
+- `FileUpload`: a file being sent in parts by one person. It is removed after 24 hours unless a saved change uses it.
 - `ChangeSet`: immutable-through-API receipts with before/after snapshots, actor, role at commit, source, request digest, idempotency key, and sequential household version. Old-role summaries are redacted after role changes.
 - `Notification`: internal recipient, workflow, source record, date occurrence; no copied private record text.
 - `AgentTurn`: request digest, state, role-bound reply and result receipt; no saved original prompts. Current-role summaries support recent context on local models.
@@ -80,18 +82,29 @@ All tenant resource/history/inbox/turn/webhook/outbox tables use forced PostgreS
 | ui | `put_page`, `set_theme`, `arrange_page` for the caller's own view of a page |
 | workflow | `put` for date, relative, weekly and yearly reminders |
 | config | `archive` and `restore` for a collection, page, query, relation or reminder |
-| files | scanned upload `attach`, `archive`, `restore`; private authenticated download |
+| files | `attach`, `archive` and `restore` for a file beside an entry; a file inside a field changes with the entry |
 | system | describe, history, undo; redo by undoing an undo |
 
-Field kinds: text, number, money, date, timezone-aware datetime, boolean, choice, tags, link, member, record. Money is a bounded decimal string with at most two fractional digits; aggregation uses `Decimal`. Household currency controls display; changing it does not convert stored amounts.
+Field kinds: text, number, money, date, timezone-aware datetime, boolean, choice, tags, link, member, record, file. Money is a bounded decimal string with at most two fractional digits; aggregation uses `Decimal`. Household currency controls display; changing it does not convert stored amounts.
 
 A `member` value is `member_<id>` and must name an active member when it is set. A `record` value is the key of an entry in the collection named by `type_key`. Rows carry the title of each linked entry in `titles`. A target the viewer may not read, or that was removed, is left out of `data` and named in `unseen`; filters never match it, so it cannot be guessed, and grouping counts it under `__unseen__`. A record field is never shown more widely than its target: it becomes adults-only or sealed with it, and a shared collection cannot point to a private one. `tags` hold 1 to 20 unique words, and an entry counts once under each. A `link` is an `https` address without a sign-in. `min` and `max` bound a number and cannot be narrowed past a saved value. The rules live in `household/references.py`.
+
+A `file` value is a list of up to 20 file keys, and `accept` narrows it to `image`, `video`, `audio`, `pdf` or `text`. Rows carry the name, kind and size of each file in `files`. The only filter is whether the field is empty. A file cannot name an entry, sort or group.
+
+### How a file travels
+
+1. The browser asks for an upload with a name, a size and an idempotency key, then sends 5 MB parts. The server answers with the number of bytes it holds, so a phone that lost its connection continues from there. The same key finds the same upload again.
+2. On finish the server reads the content, not the name, to decide what the file is. It runs the antivirus, turns photos the right way up and makes WebP copies of 480 and 2,048 pixels without camera or location data.
+3. The file belongs to an entry only when a normal change names it. That change is in the history and can be undone.
+4. `/api/files/<key>/thumb`, `/view` and `/download` check the viewer on every request. Videos answer range requests in pieces of up to 4 MB, so they play before they are complete. A Telegram session has no cookie, so its pages carry a signed ticket for one file that lasts 12 hours and still checks the member.
+
+Removed files keep their bytes so undo works, and they count towards the quota. An owner can delete them for good. That is the one action outside the history.
 
 A collection can change after use as long as every saved value stays valid. Labels, field order and new optional fields are free. Choices can be added, and removed when no entry uses them, counting archived entries. A required field can become optional, and `hidden` stops asking for a field without losing its values. A field's kind, its audience and the collection's audience stay fixed. The rules live in `household/configuration.py`.
 
 `config.archive` refuses while something live still uses the item and names it, except for another person's private page, which it only counts. `config.restore` checks the item as if it were new. `GET /api/archive` lists what the person may bring back, with the parts each item needs first. Record archival is soft deletion, and only the person who added a record may change who sees it. Relations remain readable and writable for older integrations; new collections use a `record` field instead, and models are no longer offered relations. Relations use explicit endpoints and can only connect records in the same household with the expected types. Both endpoint permissions are checked.
 
-Pages use `table`, `list`, `cards`, `form`, `metric`, `agenda`, `chart` and plain `text`. Page replacement is an atomic `ui.put_page`; `home` configures the homepage. Grammar 1.1 adds relative periods, grouped count/sum/avg/min/max, previous-period comparisons, SVG chart marks and swipe rails. Legacy `daily_totals` and `current_month` queries normalise at read time without rewriting stored rows. Every binding retains viewer field/record authorisation. The interpreter considers at most 2,000 visible records per type and returns at most 200 rows; larger reads fail closed. Aggregates are computed before the return limit. Both the visual page editor and compact model PageDraft compiler use the same kernel operations. See [dashboard grammar and model planning](assistant-planning.md).
+Pages use `table`, `list`, `cards`, `gallery`, `form`, `metric`, `agenda`, `chart` and plain `text`. Page replacement is an atomic `ui.put_page`; `home` configures the homepage. Grammar 1.1 adds relative periods, grouped count/sum/avg/min/max, previous-period comparisons, SVG chart marks and swipe rails. Legacy `daily_totals` and `current_month` queries normalise at read time without rewriting stored rows. Every binding retains viewer field/record authorisation. The interpreter considers at most 2,000 visible records per type and returns at most 200 rows; larger reads fail closed. Aggregates are computed before the return limit. Both the visual page editor and compact model PageDraft compiler use the same kernel operations. See [dashboard grammar and model planning](assistant-planning.md).
 
 ChangeSets allow up to 40 operations and 200 KB. Each household has a 10,000-resource ceiling, including archived keys. These are deliberate first-release budgets; they are not advertised as arbitrary-scale database support.
 
@@ -99,7 +112,7 @@ ChangeSets allow up to 40 operations and 200 KB. Each household has a 10,000-res
 
 | Artifact direction | First implementation |
 | --- | --- |
-| Separate gateway, agent, kernel, objects, worker | One backend image, API process, worker process, PostgreSQL, Caddy frontend; private file object volume and isolated antivirus service |
+| Separate gateway, agent, kernel, objects, worker | One backend image, API process, worker process, PostgreSQL, Caddy frontend; private file volume and isolated antivirus service |
 | TypeScript or Rust kernel | Python contracts and executor; no FFI |
 | A2UI / AG-UI / CopilotKit | Own versioned component format and React renderer; no claim of protocol compatibility |
 | WebSocket patches | Non-overlapping polling for application state, plus authenticated SSE for assistant progress |
@@ -107,7 +120,7 @@ ChangeSets allow up to 40 operations and 200 KB. Each household has a 10,000-res
 | Flexible formulas and graph query joins | Explicit scalar predicates, count/sum, typed edges; no arbitrary expressions |
 | Full snapshot restore | Same-actor undo that compares each item with its snapshot; later work on other items does not block it |
 | Broad workflows | Date, relative, weekly and yearly reminders; Telegram and signed metadata delivery; no recursive agent triggers |
-| Files, voice, web push | Local voice transcription and scanned private attachments implemented; AI file ingestion and web push deferred |
+| Files, voice, web push | Local voice transcription, and photos, videos and files as fields. No model reads files; web push deferred |
 
 The first usable unit is a household-created data type plus records plus a live page plus a reminder. The shipped templates exercise this path without a model. The model adapter uses the same operations for arbitrary supported domains.
 

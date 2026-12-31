@@ -118,10 +118,6 @@
         "filename": "birthday.mp4",
         "prefix_hex": "000000186674797069736f6d0000020069736f6d69736f32",
         "megabytes": 40
-      },
-      "gap": {
-        "run": 5,
-        "blocked_by": "file_size"
       }
     },
     {
@@ -131,16 +127,47 @@
         "filename": "short.mp4",
         "prefix_hex": "000000186674797069736f6d0000020069736f6d69736f32",
         "megabytes": 1
-      },
-      "gap": {
-        "run": 5,
-        "blocked_by": "file_type"
       }
     },
     {
       "id": "watch",
       "want": "Browse and play clips in the app",
       "operations": [
+        {
+          "op": "schema.put_type",
+          "key": "clip",
+          "definition": {
+            "label": "Clip",
+            "plural": "Clips",
+            "title_field": "title",
+            "fields": [
+              {
+                "key": "title",
+                "label": "Title",
+                "kind": "text",
+                "required": true
+              },
+              {
+                "key": "recorded",
+                "label": "Recorded",
+                "kind": "date"
+              },
+              {
+                "key": "place",
+                "label": "Place",
+                "kind": "text"
+              },
+              {
+                "key": "video",
+                "label": "Video",
+                "kind": "file",
+                "accept": [
+                  "video"
+                ]
+              }
+            ]
+          }
+        },
         {
           "op": "ui.put_page",
           "key": "movies",
@@ -156,11 +183,7 @@
             ]
           }
         }
-      ],
-      "gap": {
-        "run": 5,
-        "blocked_by": "components.0.kind"
-      }
+      ]
     },
     {
       "id": "album",

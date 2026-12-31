@@ -20,6 +20,7 @@ import type {
 import { audiences, makeKey } from "../configuration";
 import type { Audience } from "../configuration";
 import { IconPicker, PageIcon } from "../icons";
+import { holdsPictures } from "../files";
 import { Block } from "./Data";
 import { ConfirmRemove } from "./ConfirmRemove";
 import { QueryControls } from "./QueryControls";
@@ -30,6 +31,7 @@ const kinds: Component["kind"][] = [
   "table",
   "list",
   "cards",
+  "gallery",
   "form",
   "agenda",
   "text",
@@ -206,7 +208,7 @@ export function PageEditor({
     let query = { ...current.query };
     let fields = current.component.fields;
     if (["metric", "chart"].includes(kind)) query.aggregate ||= "count";
-    if (["table", "list", "cards", "agenda"].includes(kind))
+    if (["table", "list", "cards", "gallery", "agenda"].includes(kind))
       query = {
         ...query,
         aggregate: null,
@@ -470,7 +472,14 @@ export function PageEditor({
                       }
                     >
                       {kinds.map((k) => (
-                        <option key={k} value={k}>
+                        <option
+                          key={k}
+                          value={k}
+                          disabled={
+                            k === "gallery" &&
+                            !typ?.body.fields.some(holdsPictures)
+                          }
+                        >
                           {t(`block.${k}`)}
                         </option>
                       ))}

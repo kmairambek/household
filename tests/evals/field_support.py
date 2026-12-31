@@ -1,4 +1,4 @@
-"""Does the assistant use people, linked entries, tags, web addresses and limits as they are meant?"""
+"""Does the assistant use people, linked entries, tags, web addresses, limits and files as meant?"""
 
 from collections import Counter
 
@@ -69,3 +69,6 @@ def assert_shape(case, resources, rows, reply, people):
         if "limits" in case:
             found = [[f["min"], f["max"]] for f in fields if f["kind"] == "number"]
             assert case["limits"] in found, f"Limits are {found}"
+    if "block" in case:
+        shown = [c["kind"] for r in resources if r["kind"] == "page" for c in r["body"]["components"]]
+        assert case["block"] in shown, f"The page shows {shown}"

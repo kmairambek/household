@@ -22,7 +22,7 @@ from .telegram_messages import message as text_for
 
 
 class DraftView(Contract):
-    kind: Literal["table", "form", "cards"]
+    kind: Literal["table", "form", "cards", "gallery"]
     title: Label
     fields: list[Key] = Field(default_factory=list, max_length=12)
     span: Literal["full", "half"] = "full"
@@ -68,6 +68,8 @@ class AppDraft(Contract):
         known = {**{name: name for name in types or {}}, self.key: key}
         definition["fields"] = [f.model_dump() for f in link_fields(self.definition.fields, known)]
         views = list(self.views)
+        if not any(field["kind"] == "file" for field in definition["fields"]):
+            views = [v.model_copy(update={"kind": "cards"}) if v.kind == "gallery" else v for v in views]
         if not any(view.kind != "form" for view in views):
             views.insert(0, DraftView(kind="table", title=self.definition.plural))
         if not any(view.kind == "form" for view in views):
@@ -269,7 +271,10 @@ def value_schema(field, people=()):
 def record_data_schema(definition, create=False, people=()):
     return {
         "type": "object",
-        "properties": {f["key"]: value_schema(f, people) for f in definition["fields"]},
+        # Only people add files.
+        "properties": {
+            f["key"]: value_schema(f, people) for f in definition["fields"] if f["kind"] != "file"
+        },
         "additionalProperties": False,
         **(
             {"required": [f["key"] for f in definition["fields"] if f.get("required")]}
@@ -491,7 +496,7 @@ def phase_instruction(intent, results, has_types=True):
     if intent == "restore_help":
         return "The available tools cannot query archived records. Explain that the user can bring an archived entry back from Removed items, under More. Do not claim to have restored anything. Return zero operations and zero queries. "
     if intent == "create_space":
-        return "Design one collection for what the person wants to keep, as an AppDraft. Include every detail they mentioned as a field, and a short title field. Choose one stable snake_case key. Declare all record fields with their proper kinds and mark only mandatory fields required. The application binds every view to your declared type and atomically creates the type and page. Views can be table, cards or form; do not invent filters, query keys, operations or record keys. Include a table and form unless the user asks otherwise. "
+        return "Design one collection for what the person wants to keep, as an AppDraft. Include every detail they mentioned as a field, and a short title field. Choose one stable snake_case key. Declare all record fields with their proper kinds and mark only mandatory fields required. The application binds every view to your declared type and atomically creates the type and page. Views can be table, cards, form, or gallery for a collection with photos or videos in a file field; do not invent filters, query keys, operations or record keys. Include a table and form unless the user asks otherwise. "
     if intent == "read" and results:
         return "The requested data was read. Answer the user's question using tool_results, including its exact count/value. Do not merely restate the request. Return operations:[] and queries:[] unless another narrower read is essential. "
     if intent in ("read", "update", "archive") and not results:

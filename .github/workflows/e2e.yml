@@ -9,7 +9,7 @@ permissions:
 jobs:
   e2e:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     env:
       E2E_BASE_URL: http://localhost:8098
       E2E_TELEGRAM_BOT_TOKEN: 123456789:AAFixtureOnlyNeverUseWithRealTelegram123456
@@ -45,9 +45,12 @@ jobs:
           TELEGRAM_APP_NAME=household
           WEBAUTHN_ENABLED=false
           HOUSEHOLD_AUTO_MIGRATE=true
+          ATTACHMENTS_ENABLED=true
+          FILE_MAX_MB=300
+          FILE_QUOTA_GB=1
           ENV
       - name: Start isolated simulator stack
-        run: docker compose --project-name household-e2e --env-file "$RUNNER_TEMP/household-e2e.env" up -d --build --wait web
+        run: docker compose --project-name household-e2e --env-file "$RUNNER_TEMP/household-e2e.env" --profile attachments up -d --build --wait web worker clamav
       - name: Browser acceptance (five-minute suite limit)
         run: npm run test:e2e
         working-directory: frontend
@@ -66,4 +69,4 @@ jobs:
           retention-days: 7
       - name: Remove disposable stack
         if: always()
-        run: docker compose --project-name household-e2e --env-file "$RUNNER_TEMP/household-e2e.env" down -v --remove-orphans
+        run: docker compose --project-name household-e2e --env-file "$RUNNER_TEMP/household-e2e.env" --profile attachments down -v --remove-orphans

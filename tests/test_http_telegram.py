@@ -37,6 +37,9 @@ def telegram_http(tmp_path, request):
         "HOUSEHOLD_REGISTRATION": "true",
         "AI_PROVIDER": "mock",
         "HOUSEHOLD_ALLOW_SIMULATOR": "true",
+        "ATTACHMENTS_ENABLED": "true",
+        "ATTACHMENT_ROOT": str(tmp_path / "files"),
+        "FILE_SCANNER": "off",
         "DATABASE_URL": "sqlite:///" + str(database),
         "TELEGRAM_MODE": mode,
         "TELEGRAM_BOT_TOKEN": BOT_TOKEN,
@@ -135,6 +138,21 @@ def test_bearer_isolates_browser_cookie_allows_csrf_free_writes_and_revokes_cano
         assert change.status_code == 200, change.text
         assert "set-cookie" not in change.headers
         assert mini.post("/api/query", json={"type_key": "vehicle"}).json()["total"] == 1
+        # A picture cannot send the bearer token, so its address carries proof for that one file.
+        size = {"filename": "note.txt", "size": 5, "idempotency_key": "tg-upload-key"}
+        path = f"/api/files/uploads/{mini.post('/api/files/uploads', json=size).json()['id']}"
+        assert mini.post(f"{path}/parts", content=b"hello", headers={"X-Upload-Offset": "0"}).json() == {
+            "received": 5
+        }
+        file = mini.post(f"{path}/finish", json={}).json()["file"]
+        with httpx.Client(base_url=telegram_http["url"]) as picture:
+            address = f"/api/files/{file['key']}/view"
+            assert picture.get(address).status_code == 401
+            shown = picture.get(address, params={"ticket": file["ticket"]})
+            assert shown.content == b"hello" and "set-cookie" not in shown.headers
+            wrong = f"/api/files/file_{'0' * 32}/view"
+            assert picture.get(wrong, params={"ticket": file["ticket"]}).status_code == 401
+            assert picture.get(address, params={"ticket": file["ticket"][:-1]}).status_code == 401
         # Browser mutations still require CSRF even after Telegram has written.
         assert owner.post("/api/query", json={"type_key": "vehicle"}).status_code == 403
         sessions = owner.get("/api/account/sessions").json()["items"]
@@ -142,6 +160,7 @@ def test_bearer_isolates_browser_cookie_allows_csrf_free_writes_and_revokes_cano
         assert device["expires_at"] and not device["current"]
         assert post(owner, f"/api/account/sessions/{device['id']}/revoke", {}).status_code == 200
         assert mini.get("/api/state").status_code == 401
+        assert mini.get(address, params={"ticket": file["ticket"]}).status_code == 401
         # Same verified signature with another serialization is the same revoked launch.
         reordered = urlencode(list(reversed(parse_qsl(signed))), quote_via=quote)
         result = mini.post("/api/telegram/session", json={"init_data": reordered})

@@ -67,6 +67,9 @@ x-backend: &backend
     WEBAUTHN_ORIGINS: ${WEBAUTHN_ORIGINS:-http://localhost:8088}
     ATTACHMENTS_ENABLED: ${ATTACHMENTS_ENABLED:-false}
     ATTACHMENT_ROOT: /var/lib/household/objects
+    FILE_SCANNER: ${FILE_SCANNER:-clamav}
+    FILE_MAX_MB: ${FILE_MAX_MB:-500}
+    FILE_QUOTA_GB: ${FILE_QUOTA_GB:-20}
     CLAMAV_HOST: clamav
     CLAMAV_PORT: 3310
   depends_on:
@@ -187,9 +190,8 @@ services:
   clamav:
     logging: *logging
     profiles: [local, attachments]
-    # Upstream publishes this official image for amd64; Docker Desktop emulates it on Apple Silicon.
-    image: clamav/clamav@sha256:f0954d679017eb6d48221e2b2be3ac5457bf278a844f39b672376f55a085f591
-    platform: linux/amd64
+    # The official Debian build runs on Intel and ARM alike.
+    image: clamav/clamav-debian@sha256:e5e9d956ed5e67841bb82c082f65ffd0057b15d70cbcf3a4524ce2f2ce8fd72e
     restart: unless-stopped
     mem_limit: 3g
     cpus: 2
@@ -210,7 +212,7 @@ services:
     build: {context: ., target: backup}
     restart: unless-stopped
     init: true
-    mem_limit: 256m
+    mem_limit: 512m
     cpus: 1
     pids_limit: 64
     logging: *logging
@@ -219,6 +221,7 @@ services:
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     environment:
+      BACKUP_EXCLUDE_FILES: ${BACKUP_EXCLUDE_FILES:-}
       PGHOST: db
       PGUSER: household
       PGDATABASE: household

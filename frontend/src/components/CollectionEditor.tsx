@@ -4,6 +4,7 @@ import { t } from "../i18n";
 import { errorText } from "../utils";
 import { audienceOf, audiences, makeKey, removalPlan } from "../configuration";
 import type { Audience } from "../configuration";
+import { fileKinds, kindName } from "../files";
 import { IconPicker } from "../icons";
 import { ConfirmRemove } from "./ConfirmRemove";
 import type { FieldDef, Mutate, Resource, State, TypeDef } from "../types";
@@ -20,9 +21,10 @@ const kinds: FieldDef["kind"][] = [
   "link",
   "member",
   "record",
+  "file",
 ];
 /** These say nothing on their own, so they cannot name an entry. */
-const nameless: FieldDef["kind"][] = ["tags", "member", "record"];
+const nameless: FieldDef["kind"][] = ["tags", "member", "record", "file"];
 type Row = Omit<FieldDef, "options"> & { options: string };
 
 export function CollectionEditor({
@@ -112,6 +114,7 @@ export function CollectionEditor({
               type_key: row.kind === "record" ? row.type_key : null,
               min: row.kind === "number" ? (row.min ?? null) : null,
               max: row.kind === "number" ? (row.max ?? null) : null,
+              accept: row.kind === "file" ? (row.accept ?? []) : [],
             })),
           },
         },
@@ -130,7 +133,17 @@ export function CollectionEditor({
             components: [
               {
                 key: "entries",
-                kind: "table",
+                // A collection made for pictures opens as pictures.
+                kind: rows.some(
+                  (row) =>
+                    row.kind === "file" &&
+                    row.accept?.length &&
+                    row.accept.every((kind) =>
+                      ["image", "video"].includes(kind),
+                    ),
+                )
+                  ? "gallery"
+                  : "table",
                 title: plural.trim(),
                 type_key: key,
               },
@@ -297,6 +310,35 @@ export function CollectionEditor({
                   </select>
                   <small>{t("collection.points_to_help")}</small>
                 </label>
+              )}
+              {row.kind === "file" && (
+                <fieldset className="field-options field-accept">
+                  <legend>{t("collection.accept")}</legend>
+                  {fileKinds.map((kind) => {
+                    const chosen = row.accept?.length ? row.accept : fileKinds;
+                    const on = chosen.includes(kind);
+                    return (
+                      <label className="check-label" key={kind}>
+                        <input
+                          type="checkbox"
+                          checked={on}
+                          disabled={on && chosen.length === 1}
+                          onChange={() => {
+                            const next = fileKinds.filter((other) =>
+                              other === kind ? !on : chosen.includes(other),
+                            );
+                            change(row.key, {
+                              // Everything is written as no rule at all.
+                              accept:
+                                next.length === fileKinds.length ? [] : next,
+                            });
+                          }}
+                        />
+                        {kindName(kind)}
+                      </label>
+                    );
+                  })}
+                </fieldset>
               )}
               {row.kind === "number" && (
                 <div className="field-options field-limits">

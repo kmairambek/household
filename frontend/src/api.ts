@@ -121,24 +121,6 @@ export async function api<T>(
     );
   return result as T;
 }
-export async function downloadAttachment(key: string, filename: string) {
-  const requestScope = scopeRevision;
-  const response = await apiFetch(
-    `/attachments/${encodeURIComponent(key)}/download`,
-  );
-  if (!response.ok) {
-    const result = await response.json().catch(() => null);
-    throw new APIError(
-      result?.error?.message ?? t("api.download_failed"),
-      response.status,
-      result?.error?.code,
-    );
-  }
-  const blob = await response.blob();
-  if (requestScope !== scopeRevision)
-    throw new APIError("Household access changed.", 409, "household_changed");
-  downloadBlob(blob, filename);
-}
 export async function downloadAccountExport() {
   const requestScope = scopeRevision;
   const response = await apiFetch("/account/export");

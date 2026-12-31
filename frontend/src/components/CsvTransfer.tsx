@@ -97,7 +97,12 @@ export function CsvTransfer({
           </p>
           <p>
             {t("csvtransfer.column_keys")}
-            <code>{type.body.fields.map((field) => field.key).join(", ")}</code>
+            <code>
+              {type.body.fields
+                .filter((field) => field.kind !== "file")
+                .map((field) => field.key)
+                .join(", ")}
+            </code>
           </p>
           <pre>{csv.slice(0, 1200)}</pre>
           <button

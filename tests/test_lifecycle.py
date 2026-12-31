@@ -17,7 +17,6 @@ from test_passkeys import enroll
 from household.accounts import account_snapshot, create_household, key_hash, remember_session, user_for
 from household.api import actor_for
 from household.attachment_models import FileObject
-from household.attachments import object_path
 from household.integration_models import Webhook, WebhookDelivery
 from household.integrations import token_actor
 from household.kernel import KernelError, describe, undo
@@ -44,6 +43,7 @@ from household.models import (
     Resource,
     UserPreference,
 )
+from household.storage import object_path
 from household_sdk.contracts import UndoRequest
 
 

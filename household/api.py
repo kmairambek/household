@@ -51,7 +51,7 @@ class APIBoundary:
                 limit = 262144
                 if request.path == "/api/agent/transcribe":
                     limit = 8 * 1024 * 1024
-                elif request.path.startswith("/api/records/") and request.path.endswith("/attachments"):
+                elif request.path.startswith("/api/files/uploads/") and request.path.endswith("/parts"):
                     limit = 5 * 1024 * 1024
                 if len(request.body) > limit:
                     fail("body_too_large", "Request body exceeds this endpoint's size limit", 413)
@@ -95,9 +95,15 @@ class APIBoundary:
                     },
                     status_code=500,
                 )
-            response.headers["Cache-Control"] = "no-store"
+            # A file states its own rules, see attachments.show_file.
+            shown = request.method == "GET" and request.path.startswith("/api/files/")
+            if not shown or response.status_code >= 400:
+                response.headers["Cache-Control"] = "no-store"
+                response.headers["X-Frame-Options"] = "DENY"
+            if request.path == "/api/auth/logout":
+                # Pictures seen in this browser do not stay behind on its disk.
+                response.headers["Clear-Site-Data"] = '"cache"'
             response.headers["X-Content-Type-Options"] = "nosniff"
-            response.headers["X-Frame-Options"] = "DENY"
             response.headers["X-Request-ID"] = context["request_id"]
             observe_request(context, response.status_code, time.monotonic() - started)
             return response
@@ -129,6 +135,17 @@ class AgentInput(Contract):
     approve_rest: bool = False
 
 
+def device_of(request):
+    """The Telegram device this request comes from. A browser sends its cookie with every picture."""
+    from .accounts import session_digest
+    from .models import DeviceSession
+    from .telegram_auth import ChannelSession
+
+    if not isinstance(request.session, ChannelSession):
+        return None
+    return DeviceSession.objects.values_list("pk", flat=True).get(key_hash=session_digest(request))
+
+
 def actor_for(request):
     from .accounts import user_for
 
@@ -148,6 +165,7 @@ def actor_for(request):
     expected_household = request.META.get("HTTP_X_HOUSEHOLD_ID")
     if expected_household and expected_household != str(actor.household_id):
         fail("household_changed", "The active household changed. Refresh before continuing.", 409)
+    actor.device = device_of(request)
     bind_actor(actor)
     return actor
 
@@ -288,6 +306,7 @@ def state(request: Request):
     actor = actor_for(request)
     result = describe(actor)
     result["agent"] = provider_info(actor)
+    result["files"] = file_limits()
     return result
 
 
@@ -415,6 +434,7 @@ from .passkeys import register_passkey_routes  # noqa: E402
 
 register_passkey_routes(api, db_endpoint)
 
+from .attachments import limits as file_limits  # noqa: E402
 from .attachments import register_attachment_routes  # noqa: E402
 from .data_tools import register_data_routes  # noqa: E402
 

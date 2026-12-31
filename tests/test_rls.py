@@ -2,7 +2,7 @@ import pytest
 from django.db import DatabaseError, connection, transaction
 from django.utils import timezone
 
-from household.attachment_models import FileObject
+from household.attachment_models import FileObject, FileUpload
 from household.kernel import KernelError, describe, execute, query_rows, transaction_actor
 from household.models import (
     AgentTurn,
@@ -55,7 +55,8 @@ def test_postgres_runtime_role_is_fail_closed_without_scope(owner, another_home)
     HeldDraft.objects.create(
         household=owner.household, member=owner, purpose="change", expires_at=timezone.now()
     )
-    private = (CloudRequest, ProviderAccount, HeldDraft)
+    FileUpload.objects.create(household=owner.household, actor=owner, filename="a.txt", size=1)
+    private = (CloudRequest, ProviderAccount, HeldDraft, FileUpload)
     with connection.cursor() as cursor:
         cursor.execute(
             "SELECT relrowsecurity, relforcerowsecurity FROM pg_class "
@@ -79,9 +80,9 @@ def test_postgres_runtime_role_is_fail_closed_without_scope(owner, another_home)
             assert FileObject.objects.count() == 0
             assert TelegramChat.objects.count() == 0
             assert NotificationDelivery.objects.count() == 0
-            assert [model.objects.count() for model in private] == [0, 0, 0]
+            assert [model.objects.count() for model in private] == [0, 0, 0, 0]
             transaction_actor(owner)
-            assert [model.objects.count() for model in private] == [1, 1, 1]
+            assert [model.objects.count() for model in private] == [1, 1, 1, 1]
             with pytest.raises(DatabaseError), transaction.atomic():
                 ProviderAccount.objects.create(
                     household=another_home.household, member=another_home, host_id="urn:uuid:other"

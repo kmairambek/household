@@ -238,6 +238,7 @@
             "agenda",
             "chart",
             "list",
+            "gallery",
             "daily_totals"
           ],
           "title": "Kind",
@@ -432,7 +433,7 @@
           "type": "string"
         },
         "kind": {
-          "description": "number: counts, weights, temperatures, durations, scores. money: only prices and payments. choice: one of a fixed list in options. tags: several short words. link: a web address. member: someone with their own account in this household; use text for a child, pet or anybody else. record: an entry of the collection in type_key",
+          "description": "number: counts, weights, temperatures, durations, scores. money: only prices and payments. choice: one of a fixed list in options. tags: several short words. link: a web address. member: someone with their own account in this household; use text for a child, pet or anybody else. record: an entry of the collection in type_key. file: photos, videos, sound recordings, scans or PDFs that people upload",
           "enum": [
             "text",
             "number",
@@ -444,7 +445,8 @@
             "tags",
             "link",
             "member",
-            "record"
+            "record",
+            "file"
           ],
           "title": "Kind",
           "type": "string"
@@ -477,6 +479,22 @@
           "default": null,
           "description": "Only for kind record: the collection to choose from",
           "title": "Type Key"
+        },
+        "accept": {
+          "description": "Only for kind file: what may be added. Empty: anything",
+          "items": {
+            "enum": [
+              "image",
+              "video",
+              "audio",
+              "pdf",
+              "text"
+            ],
+            "type": "string"
+          },
+          "maxItems": 5,
+          "title": "Accept",
+          "type": "array"
         },
         "min": {
           "anyOf": [

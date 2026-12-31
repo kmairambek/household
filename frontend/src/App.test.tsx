@@ -169,6 +169,37 @@ it("loads a record deep link after refresh and closes it to a valid route", asyn
   expect(window.location.pathname).toBe("/h/h-one/data");
   expect(screen.getByRole("button", { name: /^Books/ })).toHaveClass("active");
 });
+it("goes back to the page an entry was opened from", async () => {
+  const fallback = vi.mocked(api).getMockImplementation()!;
+  const listing = {
+    ...page,
+    body: {
+      ...page.body,
+      components: [
+        {
+          ...page.body.components[0],
+          kind: "table",
+          text: "",
+          type_key: "books",
+        },
+      ],
+    },
+  };
+  vi.mocked(api).mockImplementation(async (path, ...args) =>
+    path === "/state"
+      ? { ...state, resources: [type, listing] }
+      : fallback(path, ...args),
+  );
+  render(<App />);
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Edit The Hobbit" }),
+  );
+  await screen.findByRole("dialog");
+  expect(window.location.pathname).toBe("/h/h-one/record/r_book");
+  fireEvent.click(screen.getByLabelText("Close editor"));
+  await screen.findByRole("heading", { level: 1, name: "Reading room" });
+  expect(window.location.pathname).toBe("/h/h-one/space/reading");
+});
 it("keeps edits entered immediately after opening a row while the deep-link read completes", async () => {
   window.history.replaceState({}, "", "/h/h-one/data");
   const previous = vi.mocked(api).getMockImplementation()!;

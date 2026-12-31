@@ -6,10 +6,21 @@ versions and `.env` in a separate encrypted operator backup. Never post logs or 
 ## Daily backups and a restore drill
 
 `docker compose --profile production up -d backup` runs a snapshot backup immediately and
-every 24 hours. Each backup directory contains `database.dump`, `objects.tar.gz`, and
-`manifest.json` with snapshot table counts and file hashes. The dump and object archive share
-a database snapshot; an attachment-table lock pauses uploads/purge while capturing bytes.
-Reads remain available. Backup files are mode 0600 inside a mode 0700 volume.
+every 24 hours. Each backup directory contains `database.dump`, `objects/` with the files, and
+`manifest.json` with snapshot table counts and file hashes. People can keep working and uploading
+meanwhile. Backup files are mode 0600 inside a mode 0700 volume.
+
+A file that did not change since the last backup is linked, not copied. Twenty backups of a 20 GB
+photo library take about 20 GB, not 400. Linked copies are read again about once a month to notice
+a failing disk. With 250 MB of video, the first backup took 2 seconds and the next one 1 second;
+the first encrypted off-host copy took 6 and the next one 2.
+
+`BACKUP_EXCLUDE_FILES=video` leaves videos out, for example because they are also on a home server.
+The manifest lists what was left out and what an owner deleted while the backup ran. **A restore
+does not bring those files back**: entries still list them by name, but they cannot be opened.
+
+Backups made before version 1.0 contain `objects.tar.gz` instead. They stay valid, count for
+retention, and `restore_check.py` accepts both.
 
 Retention keeps 14 daily recovery points and 8 weekly recovery points. These may overlap.
 Only validated complete timestamp directories participate in retention and off-host copy; failed partial backups are
@@ -57,8 +68,9 @@ restic snapshots continue to contain those recovery points.
 4. Restore `database.dump` with the administrative role using `pg_restore --exit-on-error
    --no-owner --no-acl --dbname=household`. The target application DB must be empty. This is
    an intentional replacement operation; never point it at the running source installation.
-5. Extract `objects.tar.gz` into the recovery project's **file_objects** volume, owned by
-   UID 10001 with directory 0700 and files 0600. The drill has already rejected unsafe members.
+5. Copy the contents of `objects/` into the recovery project's **file_objects** volume, owned by
+   UID 10001 with directory 0700 and files 0600. Copy, do not move: the files are shared with other
+   backups. For an older backup, extract `objects.tar.gz` there; the drill has rejected unsafe members.
    Restore only UUID object files; do not place them in the web image or public directory.
 6. Apply the selected release's migrations via `docker compose run --rm migrate`; check role
    grants, forced RLS, login, a private attachment download, history and an undo in a QA household.

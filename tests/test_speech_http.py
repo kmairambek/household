@@ -70,7 +70,7 @@ def test_audio_requires_session_and_csrf_and_preserves_data(server):
             ).status_code
             == 403
         )
-        payload = b"valid-stub-audio" * 22000  # larger than normal JSON's 256 KB allowance
+        payload = b"valid-stub-audio" * 200_000  # 3 MB, a minute or two of speech
         result = client.post("/api/agent/transcribe", content=payload, headers=h)
         assert result.status_code == 200, result.text
         assert result.json()["text"] == "Add milk to groceries."

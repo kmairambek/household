@@ -20,6 +20,16 @@ def env_list(name, default=""):
     )
 
 
+def env_int(name, default, low, high):
+    try:
+        value = int(os.environ.get(name, "").strip() or default)
+    except ValueError:
+        value = low - 1
+    if not low <= value <= high:
+        raise ImproperlyConfigured(f"{name} must be a whole number from {low} to {high}")
+    return value
+
+
 def env_choice(name, choices, default):
     value = os.environ.get(name, default).strip().lower()
     if value not in choices:

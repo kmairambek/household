@@ -297,17 +297,13 @@
                 "kind": "file",
                 "accept": [
                   "image",
-                  "document"
+                  "pdf"
                 ]
               }
             ]
           }
         }
-      ],
-      "gap": {
-        "run": 5,
-        "blocked_by": "fields.4.kind"
-      }
+      ]
     },
     {
       "id": "monthly_bill",

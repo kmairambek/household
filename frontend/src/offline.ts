@@ -73,10 +73,13 @@ export function saveOffline(
 }
 function persist() {
   if (!active) return;
-  let raw = JSON.stringify(active);
+  // An address that opens a private file without signing in does not belong on the disk.
+  const strip = (key: string, value: unknown) =>
+    key === "ticket" ? undefined : value;
+  let raw = JSON.stringify(active, strip);
   if (raw.length > MAX) {
     active.queries = {};
-    raw = JSON.stringify(active);
+    raw = JSON.stringify(active, strip);
   }
   if (raw.length <= MAX) set(KEY, raw);
 }

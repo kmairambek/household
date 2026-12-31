@@ -69,6 +69,14 @@ export function entryText(field: FieldDef, record: RecordItem, state: State) {
   if (record.unseen?.includes(field.key)) return t("field.unseen");
   if (field.kind === "record") return record.titles?.[field.key] ?? "—";
   if (field.kind === "member") return value ? personName(state, value) : "—";
+  if (field.kind === "file") {
+    const files = record.files?.[field.key] ?? [];
+    return files.length === 1
+      ? files[0].filename
+      : files.length
+        ? t("file.count", { count: files.length })
+        : "—";
+  }
   return formatValue(field, value, state.household);
 }
 export const format = (value: unknown) => formatValue(undefined, value);
