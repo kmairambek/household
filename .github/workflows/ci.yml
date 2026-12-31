@@ -22,7 +22,7 @@ jobs:
       DATABASE_URL: postgresql://household:ci-only-password@127.0.0.1:5432/household
     steps:
       - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@v7
         with:
           version: "0.8.22"
           python-version: "3.13"
@@ -30,7 +30,9 @@ jobs:
       - run: uv run ruff check . && uv run ruff format --check .
       - run: uv run pytest -q
       - run: uv run python manage.py makemigrations --check --dry-run --settings=config.testing
-      - run: uv run pip-audit --skip-editable
+      # CVE-2026-137940 crashes Pillow's ImageMath and has no fixed release yet. This app does not use
+      # ImageMath; tests/test_deployment_config.py checks that. Remove the exception once a fix is out.
+      - run: uv run pip-audit --skip-editable --ignore-vuln CVE-2026-137940
       - name: Production Django checks
         env:
           DJANGO_DEBUG: 'false'

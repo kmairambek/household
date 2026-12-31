@@ -4,8 +4,11 @@ import os
 import sqlite3
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
 
 
 def check_config(**overrides):
@@ -78,3 +81,11 @@ def test_controlled_migration_refuses_pending_schema_and_accepts_migrated_releas
     env["HOUSEHOLD_AUTO_MIGRATE"] = "false"
     result = migrate()
     assert result.returncode == 0, result.stderr
+
+
+def test_the_audit_exception_stays_true():
+    """The one ignored advisory is about ImageMath. Whoever starts using it must drop the exception."""
+    audit = (ROOT / ".github/workflows/ci.yml").read_text()
+    assert audit.count("--ignore-vuln") == 1 and "CVE-2026-137940" in audit
+    code = [*ROOT.glob("household/**/*.py"), *ROOT.glob("scripts/*.py"), *ROOT.glob("speech/*.py")]
+    assert not [str(path) for path in code if "ImageMath" in path.read_text()]

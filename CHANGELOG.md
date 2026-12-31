@@ -6,6 +6,9 @@
 the owner allows it and each person agrees on a page in the app. They propose first, and every change can be
 undone. Desktop programs can use `scripts/mcp_bridge.py`. See docs/integrations.md.
 
+**Safer dependencies.** Pillow 13, which opens uploaded pictures, Django 5.2.20 and seven other packages
+with published vulnerabilities were updated, along with the frontend packages.
+
 **You decide where your messages go.** Each person can choose no assistant, only this server, the
 household's cloud model, or their own ChatGPT plan. The app shows the exact text before a cloud request
 leaves and keeps a private list of what was sent for 30 days. Names of people and of the household are no

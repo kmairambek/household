@@ -1,6 +1,7 @@
 """PostgreSQL sessions do not accumulate after asynchronous ORM work."""
 
 import asyncio
+import time
 
 import pytest
 from django.db import connection
@@ -22,6 +23,13 @@ def test_parallel_async_segments_release_their_postgres_connections():
         return await asyncio.gather(*(run_db(database_segment) for _ in range(40)))
 
     pids = asyncio.run(exercise())
-    with connection.cursor() as cursor:
-        cursor.execute("SELECT count(*) FROM pg_stat_activity WHERE pid = ANY(%s)", [pids])
-        assert cursor.fetchone()[0] == 0
+    # The server ends a closed connection a moment later. A leaked one never goes away.
+    deadline = time.monotonic() + 5
+    while True:
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT count(*) FROM pg_stat_activity WHERE pid = ANY(%s)", [pids])
+            left = cursor.fetchone()[0]
+        if not left or time.monotonic() > deadline:
+            break
+        time.sleep(0.05)
+    assert left == 0
