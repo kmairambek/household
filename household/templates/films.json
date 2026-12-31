@@ -1,0 +1,265 @@
+{
+  "format": "household.template.v1",
+  "key": "films",
+  "icon": "film",
+  "tags": [
+    "everyday"
+  ],
+  "label": {
+    "en": "Films to watch",
+    "ru": "Фильмы"
+  },
+  "description": {
+    "en": "What you want to watch, what you thought of it, and who suggested it.",
+    "ru": "Что хотите посмотреть, что понравилось и кто посоветовал."
+  },
+  "operations": [
+    {
+      "op": "schema.put_type",
+      "key": "film",
+      "definition": {
+        "label": "$t:film",
+        "plural": "$t:films",
+        "title_field": "title",
+        "policy": {
+          "read": "household",
+          "write": "household"
+        },
+        "fields": [
+          {
+            "key": "title",
+            "label": "$t:title",
+            "kind": "text",
+            "required": true
+          },
+          {
+            "key": "status",
+            "label": "$t:status",
+            "kind": "choice",
+            "options": [
+              "$t:to_watch",
+              "$t:watching",
+              "$t:watched"
+            ]
+          },
+          {
+            "key": "year",
+            "label": "$t:year",
+            "kind": "number",
+            "min": 1880,
+            "max": 2100
+          },
+          {
+            "key": "genres",
+            "label": "$t:genres",
+            "kind": "tags"
+          },
+          {
+            "key": "rating",
+            "label": "$t:rating",
+            "kind": "number",
+            "min": 1,
+            "max": 10
+          },
+          {
+            "key": "watched_on",
+            "label": "$t:watched_on",
+            "kind": "date"
+          },
+          {
+            "key": "suggested_by",
+            "label": "$t:suggested_by",
+            "kind": "member"
+          },
+          {
+            "key": "trailer",
+            "label": "$t:trailer",
+            "kind": "link"
+          },
+          {
+            "key": "poster",
+            "label": "$t:poster",
+            "kind": "file",
+            "accept": [
+              "image"
+            ]
+          },
+          {
+            "key": "notes",
+            "label": "$t:notes",
+            "kind": "text"
+          }
+        ]
+      }
+    },
+    {
+      "op": "query.save",
+      "key": "films_to_watch",
+      "definition": {
+        "type_key": "film",
+        "where": [
+          {
+            "field": "status",
+            "op": "eq",
+            "value": "$t:to_watch"
+          }
+        ],
+        "order_by": "title"
+      }
+    },
+    {
+      "op": "query.save",
+      "key": "films_this_year",
+      "definition": {
+        "type_key": "film",
+        "aggregate": "count",
+        "period": {
+          "kind": "this_year",
+          "field": "watched_on"
+        },
+        "compare": "previous_period"
+      }
+    },
+    {
+      "op": "query.save",
+      "key": "films_by_genre",
+      "definition": {
+        "type_key": "film",
+        "aggregate": "count",
+        "group_by": {
+          "field": "genres",
+          "top": 8
+        }
+      }
+    },
+    {
+      "op": "ui.put_page",
+      "key": "films",
+      "definition": {
+        "title": "$t:films",
+        "icon": "film",
+        "description": "$t:about",
+        "policy": {
+          "read": "household",
+          "write": "adults"
+        },
+        "components": [
+          {
+            "key": "next",
+            "kind": "cards",
+            "title": "$t:next",
+            "query_key": "films_to_watch",
+            "fields": [
+              "genres",
+              "suggested_by"
+            ]
+          },
+          {
+            "key": "year_count",
+            "kind": "metric",
+            "title": "$t:this_year",
+            "query_key": "films_this_year",
+            "compare": true,
+            "span": "half"
+          },
+          {
+            "key": "genre_chart",
+            "kind": "chart",
+            "title": "$t:by_genre",
+            "query_key": "films_by_genre",
+            "chart": {
+              "type": "bar"
+            },
+            "span": "half"
+          },
+          {
+            "key": "posters",
+            "kind": "gallery",
+            "title": "$t:posters",
+            "type_key": "film",
+            "fields": [
+              "poster"
+            ]
+          },
+          {
+            "key": "add_film",
+            "kind": "form",
+            "title": "$t:add",
+            "type_key": "film"
+          }
+        ]
+      }
+    }
+  ],
+  "samples": [
+    {
+      "op": "records.create",
+      "key": "sample_film",
+      "type_key": "film",
+      "visibility": "household",
+      "data": {
+        "title": "$t:sample",
+        "status": "$t:to_watch",
+        "year": 1902,
+        "genres": [
+          "$t:adventure",
+          "$t:classic"
+        ]
+      }
+    }
+  ],
+  "strings": {
+    "en": {
+      "film": "Film",
+      "films": "Films",
+      "title": "Title",
+      "status": "Status",
+      "to_watch": "To watch",
+      "watching": "Watching",
+      "watched": "Watched",
+      "year": "Year",
+      "genres": "Genres",
+      "rating": "Our rating",
+      "watched_on": "Watched on",
+      "suggested_by": "Suggested by",
+      "trailer": "Trailer",
+      "poster": "Poster",
+      "notes": "Notes",
+      "about": "What to watch next and what we thought of it.",
+      "next": "Watch next",
+      "this_year": "Watched this year",
+      "by_genre": "By genre",
+      "posters": "Posters",
+      "add": "Add a film",
+      "sample": "A Trip to the Moon",
+      "adventure": "adventure",
+      "classic": "classic"
+    },
+    "ru": {
+      "film": "Фильм",
+      "films": "Фильмы",
+      "title": "Название",
+      "status": "Состояние",
+      "to_watch": "Посмотреть",
+      "watching": "Смотрим",
+      "watched": "Просмотрено",
+      "year": "Год",
+      "genres": "Жанры",
+      "rating": "Наша оценка",
+      "watched_on": "Когда посмотрели",
+      "suggested_by": "Кто посоветовал",
+      "trailer": "Трейлер",
+      "poster": "Постер",
+      "notes": "Заметки",
+      "about": "Что посмотреть дальше и что понравилось.",
+      "next": "Посмотреть дальше",
+      "this_year": "Просмотрено в этом году",
+      "by_genre": "По жанрам",
+      "posters": "Постеры",
+      "add": "Добавить фильм",
+      "sample": "Путешествие на Луну",
+      "adventure": "приключения",
+      "classic": "классика"
+    }
+  }
+}

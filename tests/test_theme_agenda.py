@@ -176,7 +176,7 @@ def test_personal_theme_partial_update_and_template_http_flow(server):  # noqa: 
         assert client.get("/api/auth/session").json()["preferences"]["theme_scheme"] == "auto"
         assert post(client, "/api/account/preferences", {"theme_scheme": "javascript:bad"}).status_code == 422
         catalog = client.get("/api/templates")
-        assert catalog.status_code == 200 and len(catalog.json()["items"]) == 9
+        assert catalog.status_code == 200 and len(catalog.json()["items"]) == 11
         data = {
             "keys": ["shopping", "birthdays"],
             "expected_version": 0,

@@ -62,5 +62,6 @@
   "forbidden": "You cannot change this entry. Ask an adult in your household.",
   "last_time": "Last done",
   "next_time": "Next time",
-  "reminder_new_field": "I added the field “{field}”. Fill it in for each entry that needs a reminder; entries without it are left alone."
+  "reminder_new_field": "I added the field “{field}”. Fill it in for each entry that needs a reminder; entries without it are left alone.",
+  "template_imported": "Added a template from a file"
 }

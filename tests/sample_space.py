@@ -2,7 +2,8 @@
 
 from datetime import date
 
-from household.template_catalog import render_template, template_files
+from household.template_build import render
+from household.template_catalog import template_files
 from household_sdk.contracts import ChangeRequest
 
 # The same space through HTTP: POST /api/templates/apply
@@ -15,6 +16,6 @@ def sample_space(version, key, today=None):
             "expected_version": version,
             "idempotency_key": key,
             "summary": "Created a sample space",
-            "operations": render_template(template_files()["garage"], "en", today or date.today(), True),
+            "operations": render(template_files()["garage"], "en", today or date.today(), True),
         }
     )

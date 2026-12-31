@@ -14,8 +14,6 @@ const template = {
   icon: "shopping-cart",
   tags: [],
   applied: false,
-  type_keys: ["item"],
-  page_keys: ["shopping"],
 };
 it("retries an uncertain template application with the original version and key", async () => {
   let attempts = 0;
@@ -45,13 +43,32 @@ it("retries an uncertain template application with the original version and key"
     .mock.calls.filter(([path]) => path === "/templates/apply");
   expect(requests[0][1]).toEqual(requests[1][1]);
 });
-it("disables templates already applied and keeps samples opt-in", async () => {
-  vi.mocked(api).mockResolvedValue({ items: [{ ...template, applied: true }] });
+it("adds a template a second time under a name of its own, without examples unless asked", async () => {
+  vi.mocked(api).mockImplementation(async (path) =>
+    path === "/templates"
+      ? { items: [{ ...template, applied: true }] }
+      : { page_keys: ["shopping_2"], type_keys: [], changes: [], version: 3 },
+  );
   render(<TemplateGallery state={state} onApplied={vi.fn()} />);
-  expect(
-    await screen.findByRole("checkbox", { name: "Shopping list" }),
-  ).toBeDisabled();
+  const card = await screen.findByRole("checkbox", { name: "Shopping list" });
+  expect(card).not.toBeChecked();
+  fireEvent.click(card);
+  fireEvent.change(
+    screen.getByLabelText("Name for another “Shopping list” (optional)"),
+    { target: { value: " Cabin " } },
+  );
   expect(
     screen.getByRole("checkbox", { name: "Include example records" }),
   ).not.toBeChecked();
+  fireEvent.click(screen.getByRole("button", { name: "Add selected spaces" }));
+  await waitFor(() =>
+    expect(api).toHaveBeenCalledWith(
+      "/templates/apply",
+      expect.objectContaining({
+        keys: ["shopping"],
+        names: { shopping: "Cabin" },
+        with_samples: false,
+      }),
+    ),
+  );
 });

@@ -55,6 +55,11 @@ def bucket_start(day, bucket):
     return day
 
 
+def bucket_label(key, bucket):
+    """2026 for a year and 2026-03 for a month. The key keeps the whole first day."""
+    return key[: {"year": 4, "month": 7}.get(bucket, 10)]
+
+
 def next_bucket(day, bucket):
     # Stored ISO dates include year 9999. Stop at the representable boundary.
     if day.year == 9999 and (
@@ -356,7 +361,7 @@ def query_rows(actor, query, cloud=False):
             if group.bucket:
                 day = day_value(row, group.field)
                 key = bucket_start(day, group.bucket).isoformat() if day else "null"
-                found = {key: key if day else ""}
+                found = {key: bucket_label(key, group.bucket) if day else ""}
             elif raw is None or raw == UNSEEN:
                 found = {raw or "null": ""}
             elif kind == "tags":
@@ -385,7 +390,7 @@ def query_rows(actor, query, cloud=False):
                         )
                     key = day.isoformat()
                     buckets.setdefault(key, [])
-                    labels[key] = key
+                    labels[key] = bucket_label(key, group.bucket)
                     following = next_bucket(day, group.bucket)
                     if following <= day:
                         break

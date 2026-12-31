@@ -1,4 +1,5 @@
 {
+  "format": "household.template.v1",
   "key": "shopping",
   "icon": "shopping-cart",
   "tags": [

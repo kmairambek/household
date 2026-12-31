@@ -508,7 +508,7 @@ class ChangeRequest(Contract):
     )
     idempotency_key: str = Field(min_length=8, max_length=100, pattern=r"^[A-Za-z0-9_:-]+$")
     summary: str = Field(min_length=1, max_length=240)
-    operations: list[Operation] = Field(min_length=1, max_length=40)
+    operations: list[Operation] = Field(min_length=1, max_length=200)
 
 
 class UndoRequest(Contract):

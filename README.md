@@ -83,6 +83,7 @@ PostgreSQL row security separates households.
 - [Architecture](docs/architecture.md) and [security](docs/security.md)
 - [Connect your own programs](docs/integrations.md)
 - [How the assistant plans](docs/assistant-planning.md)
+- [Templates](docs/templates.md): give your setup to others, or write one
 - [Languages and speech](docs/languages.md)
 
 ## Change the code

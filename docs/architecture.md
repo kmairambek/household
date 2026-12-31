@@ -106,7 +106,7 @@ A collection can change after use as long as every saved value stays valid. Labe
 
 Pages use `table`, `list`, `cards`, `gallery`, `form`, `metric`, `agenda`, `chart` and plain `text`. Page replacement is an atomic `ui.put_page`; `home` configures the homepage. Grammar 1.1 adds relative periods, grouped count/sum/avg/min/max, previous-period comparisons, SVG chart marks and swipe rails. Legacy `daily_totals` and `current_month` queries normalise at read time without rewriting stored rows. Every binding retains viewer field/record authorisation. The interpreter considers at most 2,000 visible records per type and returns at most 200 rows; larger reads fail closed. Aggregates are computed before the return limit. Both the visual page editor and compact model PageDraft compiler use the same kernel operations. See [dashboard grammar and model planning](assistant-planning.md).
 
-ChangeSets allow up to 40 operations and 200 KB. Each household has a 10,000-resource ceiling, including archived keys. These are deliberate first-release budgets; they are not advertised as arbitrary-scale database support.
+ChangeSets allow up to 200 operations and 200 KB; one request from an assistant holds at most 40. Each household has a 10,000-resource ceiling, including archived keys. These are deliberate first-release budgets; they are not advertised as arbitrary-scale database support.
 
 ## Deliberate differences from the artifact
 
@@ -140,9 +140,10 @@ tenant tables with forced RLS. Inbound webhooks only authenticate and enqueue; p
 the same inbox. Workers claim leases, run bounded handlers, and reauthorize deliveries against
 current identity/membership/resource policy. Daily digests and quiet hours use household time.
 
-JSON templates render localized contract operations and optional sample rows. A selected set
-runs under one household lock and outer transaction, splitting only at the 40-operation batch
-boundary. Each batch binds the entire selection fingerprint for safe retry. Yearly reminders
+Templates are JSON files in one format, `household.template.v1`, whether they ship with the app or come
+from another family; see [templates.md](templates.md). `template_build` fills in one language, gives every
+part a key nothing uses, and refuses a mention of anything outside the file. A selected set is one change
+under one household lock, so it is also one step to undo. Yearly reminders
 and date/datetime agendas are additive household.v1 features. Personal light/dark/auto mode
 resolves separately from the household's palette/accent and density.
 

@@ -33,12 +33,7 @@ test("mobile onboarding applies two templates and preserves accessible theme pre
     ),
   ).toBe(true);
   await navigate(page, "Template gallery");
-  await expect(
-    page.getByRole("checkbox", { name: "Shopping list", exact: true }),
-  ).toBeDisabled();
-  await expect(
-    page.getByRole("checkbox", { name: "Birthdays and contacts", exact: true }),
-  ).toBeDisabled();
+  await expect(page.getByText(/^Already added\./)).toHaveCount(2);
   await page.screenshot({
     path: "test-results/mobile-gallery-dark.png",
     animations: "disabled",

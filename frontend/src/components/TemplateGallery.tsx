@@ -5,7 +5,12 @@ import { api, APIError, newKey } from "../api";
 import { errorText } from "../utils";
 import { ThemeSwatches } from "./ThemeSwatches";
 import { PageIcon } from "../icons";
-import type { State, Receipt } from "../types";
+import {
+  ExportTemplate,
+  ImportTemplate,
+  type Applied as Added,
+} from "./TemplateFiles";
+import type { State } from "../types";
 export type HouseholdTemplate = {
   key: string;
   icon: string;
@@ -13,16 +18,8 @@ export type HouseholdTemplate = {
   label: string;
   description: string;
   applied: boolean;
-  type_keys: string[];
-  page_keys: string[];
 };
-type Applied = {
-  applied_keys: string[];
-  type_keys: string[];
-  page_keys: string[];
-  changes: Receipt[];
-  version: number;
-};
+type Applied = Added & { applied_keys?: string[] };
 export function TemplateGallery({
   state,
   onApplied,
@@ -38,6 +35,7 @@ export function TemplateGallery({
 }) {
   const [items, setItems] = useState<HouseholdTemplate[]>([]);
   const [selected, setSelected] = useState<string[]>([]);
+  const [names, setNames] = useState<Record<string, string>>({});
   const [samples, setSamples] = useState(false);
   const [accent, setAccent] = useState("teal");
   const [busy, setBusy] = useState(false);
@@ -78,12 +76,17 @@ export function TemplateGallery({
     };
   }, [state.household.id, state.household.version]);
   const apply = async () => {
-    const fingerprint = JSON.stringify({ selected, samples, accent });
+    const fingerprint = JSON.stringify({ selected, names, samples, accent });
     if (pending.current?.fingerprint !== fingerprint)
       pending.current = {
         fingerprint,
         request: {
           keys: selected,
+          names: Object.fromEntries(
+            selected
+              .map((key) => [key, (names[key] || "").trim()])
+              .filter(([, name]) => name),
+          ),
           expected_version: state.household.version,
           idempotency_key: newKey(),
           with_samples: samples,
@@ -118,7 +121,10 @@ export function TemplateGallery({
       if (!mounted.current) return;
       pending.current = null;
       await onApplied(request.applied);
-      if (mounted.current) setSelected([]);
+      if (mounted.current) {
+        setSelected([]);
+        setNames({});
+      }
     } catch (e) {
       if (mounted.current) {
         if (
@@ -160,8 +166,8 @@ export function TemplateGallery({
               <input
                 type="checkbox"
                 aria-label={item.label}
-                checked={item.applied || selected.includes(item.key)}
-                disabled={busy || item.applied || !canApply}
+                checked={selected.includes(item.key)}
+                disabled={busy || !canApply}
                 onChange={(event) =>
                   setSelected((current) =>
                     event.target.checked
@@ -187,6 +193,25 @@ export function TemplateGallery({
       </div>
       {canApply && (
         <>
+          {items
+            .filter((item) => item.applied && selected.includes(item.key))
+            .map((item) => (
+              <label className="field" key={item.key}>
+                {t("templates.copy_name", { name: item.label })}
+                <input
+                  value={names[item.key] || ""}
+                  maxLength={60}
+                  disabled={busy}
+                  placeholder={t("template_file.name_example")}
+                  onChange={(event) =>
+                    setNames((now) => ({
+                      ...now,
+                      [item.key]: event.target.value,
+                    }))
+                  }
+                />
+              </label>
+            ))}
           <label className="check-field">
             <input
               type="checkbox"
@@ -220,6 +245,12 @@ export function TemplateGallery({
         </>
       )}
       <p className="panel-footnote">{t("templates.undo_note")}</p>
+      {canApply && (
+        <div className="template-files">
+          <ImportTemplate state={state} onApplied={onApplied} />
+          {!onboarding && <ExportTemplate state={state} />}
+        </div>
+      )}
     </section>
   );
 }

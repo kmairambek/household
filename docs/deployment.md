@@ -125,7 +125,7 @@ Use [the runbook](runbook.md) for backup, restore, upgrade, rollback, secret rot
 incidents. `HOUSEHOLD_AUTO_MIGRATE=false` lets the operator back up before applying schema
 changes. Never remove the data volume to rotate credentials or perform an upgrade.
 
-Existing limits remain deliberate: 40 operations per atomic kernel batch, 2,000 candidate rows
+Existing limits remain deliberate: 200 operations per change, 2,000 candidate rows
 per type query, 10,000 resources per household, bounded assistant turns and attachment quotas.
 See [security](security.md) for the boundaries. Check your own bot, hostname and phones after
 installing; automated tests cannot do that for you.

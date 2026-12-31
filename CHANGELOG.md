@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+**Templates you can give away.** Save collections, pages and reminders as one file, and add such a file from
+another family. Entries, people and files are never in it. You see every word of a file before you save or
+add it, it cannot reach what you already have, and adding it is one step to undo. See docs/templates.md.
+
+**Use a template twice**, for example a second budget for a trip, with a name of its own. A template that was
+undone can be added again.
+
+**Two new templates**: films to watch, and home movies.
+
+**Charts by month or year** label their bars 2026-03 or 2026 instead of the first day.
+
 **Reminders that repeat.** A reminder can come back every few hours, days, weeks, months or years, at a
 chosen time and until a chosen date. **Done**, in the app and in Telegram, writes the date into the entry and
 moves the next reminder on; it can be undone. If the server was off, one reminder arrives instead of many. A

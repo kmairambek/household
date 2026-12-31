@@ -1,0 +1,219 @@
+{
+  "format": "household.template.v1",
+  "key": "home_movies",
+  "icon": "camera",
+  "tags": [
+    "people"
+  ],
+  "label": {
+    "en": "Home movies",
+    "ru": "Домашнее видео"
+  },
+  "description": {
+    "en": "Family videos and photos by date, place and who is in them.",
+    "ru": "Семейные видео и фотографии по датам, местам и людям."
+  },
+  "operations": [
+    {
+      "op": "schema.put_type",
+      "key": "home_movie",
+      "definition": {
+        "label": "$t:recording",
+        "plural": "$t:recordings",
+        "title_field": "title",
+        "policy": {
+          "read": "household",
+          "write": "household"
+        },
+        "fields": [
+          {
+            "key": "title",
+            "label": "$t:title",
+            "kind": "text",
+            "required": true
+          },
+          {
+            "key": "recorded_on",
+            "label": "$t:recorded_on",
+            "kind": "date"
+          },
+          {
+            "key": "place",
+            "label": "$t:place",
+            "kind": "text"
+          },
+          {
+            "key": "who",
+            "label": "$t:who",
+            "kind": "tags"
+          },
+          {
+            "key": "media",
+            "label": "$t:media",
+            "kind": "file",
+            "accept": [
+              "video",
+              "image",
+              "audio"
+            ]
+          },
+          {
+            "key": "filmed_by",
+            "label": "$t:filmed_by",
+            "kind": "member"
+          },
+          {
+            "key": "story",
+            "label": "$t:story",
+            "kind": "text"
+          }
+        ]
+      }
+    },
+    {
+      "op": "query.save",
+      "key": "recordings_by_year",
+      "definition": {
+        "type_key": "home_movie",
+        "aggregate": "count",
+        "group_by": {
+          "field": "recorded_on",
+          "bucket": "year"
+        }
+      }
+    },
+    {
+      "op": "query.save",
+      "key": "recordings_newest",
+      "definition": {
+        "type_key": "home_movie",
+        "order_by": "recorded_on",
+        "descending": true,
+        "limit": 60
+      }
+    },
+    {
+      "op": "ui.put_page",
+      "key": "home_movies",
+      "definition": {
+        "title": "$t:page",
+        "icon": "camera",
+        "description": "$t:about",
+        "policy": {
+          "read": "household",
+          "write": "adults"
+        },
+        "components": [
+          {
+            "key": "wall",
+            "kind": "gallery",
+            "title": "$t:newest",
+            "query_key": "recordings_newest",
+            "fields": [
+              "media"
+            ]
+          },
+          {
+            "key": "years",
+            "kind": "chart",
+            "title": "$t:by_year",
+            "query_key": "recordings_by_year",
+            "chart": {
+              "type": "bar"
+            },
+            "span": "half"
+          },
+          {
+            "key": "on_this_day",
+            "kind": "agenda",
+            "title": "$t:memories",
+            "type_key": "home_movie",
+            "fields": [
+              "recorded_on"
+            ],
+            "date_mode": "yearly",
+            "span": "half"
+          },
+          {
+            "key": "add_recording",
+            "kind": "form",
+            "title": "$t:add",
+            "type_key": "home_movie"
+          }
+        ]
+      }
+    },
+    {
+      "op": "workflow.put",
+      "key": "recording_memory",
+      "definition": {
+        "label": "$t:memory",
+        "type_key": "home_movie",
+        "date_field": "recorded_on",
+        "schedule": "yearly",
+        "days_before": 0,
+        "recipients": "household"
+      }
+    }
+  ],
+  "samples": [
+    {
+      "op": "records.create",
+      "key": "sample_recording",
+      "type_key": "home_movie",
+      "visibility": "household",
+      "data": {
+        "title": "$t:sample",
+        "recorded_on": "$date:today-30",
+        "place": "$t:sample_place",
+        "who": [
+          "$t:sample_who"
+        ]
+      }
+    }
+  ],
+  "strings": {
+    "en": {
+      "recording": "Recording",
+      "recordings": "Recordings",
+      "title": "Title",
+      "recorded_on": "Date",
+      "place": "Place",
+      "who": "Who is in it",
+      "media": "Videos and photos",
+      "filmed_by": "Filmed by",
+      "story": "The story behind it",
+      "page": "Home movies",
+      "about": "Our videos and photos, newest first.",
+      "newest": "Newest",
+      "by_year": "By year",
+      "memories": "Anniversaries soon",
+      "add": "Add a recording",
+      "memory": "A memory from this day",
+      "sample": "First steps",
+      "sample_place": "At home",
+      "sample_who": "everyone"
+    },
+    "ru": {
+      "recording": "Запись",
+      "recordings": "Записи",
+      "title": "Название",
+      "recorded_on": "Дата",
+      "place": "Место",
+      "who": "Кто в кадре",
+      "media": "Видео и фотографии",
+      "filmed_by": "Кто снимал",
+      "story": "История",
+      "page": "Домашнее видео",
+      "about": "Наши видео и фотографии, сначала новые.",
+      "newest": "Новые",
+      "by_year": "По годам",
+      "memories": "Скоро годовщина",
+      "add": "Добавить запись",
+      "memory": "Воспоминание этого дня",
+      "sample": "Первые шаги",
+      "sample_place": "Дома",
+      "sample_who": "все"
+    }
+  }
+}

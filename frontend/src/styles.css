@@ -2478,6 +2478,50 @@ html[dir="rtl"] .assistant-panel {
   font-size: 12px;
   margin-top: 12px;
 }
+.template-files {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+  gap: 18px;
+  align-items: start;
+  margin-top: 26px;
+}
+.template-contents {
+  display: grid;
+  gap: 12px;
+  margin: 14px 0;
+  overflow-wrap: anywhere;
+}
+.template-contents p {
+  margin: 4px 0 0;
+}
+.template-contents ul {
+  margin: 6px 0 0;
+  padding-inline-start: 18px;
+  font-size: 14px;
+}
+.template-contents small {
+  margin-inline-start: 8px;
+}
+.template-file h3 {
+  margin-top: 24px;
+}
+.template-file .template-care {
+  margin: 16px 0;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--accent-soft);
+}
+.template-gallery > .field {
+  margin-top: 18px;
+}
+.template-choice {
+  border: 0;
+  margin: 14px 0 0;
+  padding: 0;
+}
+.template-choice .check-field {
+  margin: 8px 0;
+}
 .gallery-actions {
   display: flex;
   gap: 12px;

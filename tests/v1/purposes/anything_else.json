@@ -352,20 +352,12 @@
     {
       "id": "share_setup",
       "want": "Save our setup as a file another family can use",
-      "route": "/api/packs/export",
-      "gap": {
-        "run": 7,
-        "blocked_by": "no route /api/packs/export"
-      }
+      "route": "/api/packs/export"
     },
     {
       "id": "use_shared_setup",
       "want": "Install a setup from a file",
-      "route": "/api/packs/import",
-      "gap": {
-        "run": 7,
-        "blocked_by": "no route /api/packs/import"
-      }
+      "route": "/api/packs/import"
     },
     {
       "id": "undo_mine",

@@ -1,4 +1,5 @@
 {
+  "format": "household.template.v1",
   "key": "birthdays",
   "icon": "cake",
   "tags": [

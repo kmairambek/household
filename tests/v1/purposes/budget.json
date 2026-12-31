@@ -400,11 +400,7 @@
     {
       "id": "second_budget",
       "want": "Use the budget template twice, for home and for a trip",
-      "apply_twice": "budget",
-      "gap": {
-        "run": 7,
-        "blocked_by": "template_conflict"
-      }
+      "apply_twice": "budget"
     },
     {
       "id": "years_of_entries",
