@@ -1,4 +1,5 @@
-import { t } from "../i18n";
+import { defaultConfig, t } from "../i18n";
+import { HomeBasics } from "./HomeBasics";
 import { DeletedHouseholds } from "./Lifecycle";
 import { useState } from "react";
 import { ArrowRight, Home, Leaf, Link, LogOut, Plus } from "lucide-react";
@@ -18,7 +19,6 @@ export function HouseholdOnboarding({
   onDismissInvite: () => void;
   onSignOut: () => Promise<void>;
 }) {
-  const [name, setName] = useState("");
   const [token, setToken] = useState(invite);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -126,19 +126,20 @@ export function HouseholdOnboarding({
             <form
               onSubmit={(e) => {
                 e.preventDefault();
-                void run(() => api("/households", { name }));
+                const data = Object.fromEntries(new FormData(e.currentTarget));
+                void run(() => api("/households", data));
               }}
             >
               <label className="field">
                 {t("householdonboarding.new_household_name")}
                 <input
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
+                  name="name"
                   placeholder={t("householdonboarding.our_household")}
                   maxLength={100}
                   required
                 />
               </label>
+              <HomeBasics config={account.config ?? defaultConfig} />
               <button className="button secondary" disabled={busy}>
                 <Plus size={16} />
                 {t("householdonboarding.create_household")}

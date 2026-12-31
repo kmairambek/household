@@ -163,7 +163,13 @@ def test_propose_saves_nothing_then_apply_and_undo(pair, server):  # noqa: F811
     found = call(outside, token, "find_entries", {"type_key": "walk"})
     assert found["rows"][0]["body"]["data"] == {"name": "Lake"}
     assert call(outside, token, "describe_household")["recent_changes"][0]["id"] == applied["id"]
-    call(outside, token, "undo_change", {"change_id": applied["id"]})
+    undone = call(outside, token, "undo_change", {"change_id": applied["id"]})
+    assert undone["undo_of"] == applied["id"]
+    # The answer got lost and the assistant asks again.
+    assert call(outside, token, "undo_change", {"change_id": applied["id"]}) == undone
+    # Brought back by the undo of the undo, the change can be undone once more.
+    call(outside, token, "undo_change", {"change_id": undone["id"]})
+    assert call(outside, token, "undo_change", {"change_id": applied["id"]})["version"] == 4
     assert "invalid_query" in call(outside, token, "find_entries", {"type_key": "walk"}) or "not_found" in (
         call(outside, token, "find_entries", {"type_key": "walk"})
     )

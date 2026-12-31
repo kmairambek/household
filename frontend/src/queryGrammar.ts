@@ -63,17 +63,11 @@ export type QuerySpec = {
   limit: number;
 };
 export function normalizeQuery(input: Record<string, unknown>): QuerySpec {
-  const period =
-    input.period === "current_month"
-      ? { kind: "this_month", field: input.date_field }
-      : input.period;
-  const group = input.group_by_day
-    ? { field: input.date_field, bucket: "day", top: 12, others: true }
-    : input.group_by;
+  const group = input.group_by;
   return {
     type_key: String(input.type_key ?? ""),
     where: (input.where ?? []) as Filter[],
-    period: (period ?? null) as QuerySpec["period"],
+    period: (input.period ?? null) as QuerySpec["period"],
     aggregate: (input.aggregate ?? null) as QuerySpec["aggregate"],
     aggregate_field: (input.aggregate_field ?? null) as string | null,
     group_by: group
@@ -96,24 +90,16 @@ export function editableBlocks(
   page: Resource<PageDef> | undefined,
   state: State,
 ): EditorBlock[] {
-  return (page?.body.components ?? []).map((original) => {
+  return (page?.body.components ?? []).map((component) => {
     const saved = state.resources.find(
-      (r) => r.kind === "query" && r.key === original.query_key,
+      (r) => r.kind === "query" && r.key === component.query_key,
     );
-    const component =
-      original.kind === "daily_totals"
-        ? {
-            ...original,
-            kind: "chart" as const,
-            chart: { type: "bar" as const, show_values: true },
-          }
-        : { ...original };
     return {
-      component,
+      component: { ...component },
       query: normalizeQuery(
         saved?.body ?? {
-          type_key: original.type_key,
-          aggregate: original.kind === "metric" ? "count" : null,
+          type_key: component.type_key,
+          aggregate: component.kind === "metric" ? "count" : null,
         },
       ),
     };

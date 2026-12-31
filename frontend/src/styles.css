@@ -3522,3 +3522,34 @@ html[dir="rtl"] .assistant-panel {
 .file-step:disabled {
   opacity: 0.3;
 }
+.installation-part + .installation-part {
+  margin-top: 16px;
+}
+.installation-part .block-title {
+  margin-bottom: 10px;
+}
+.installation-part h2 {
+  margin: 0;
+}
+.installation-part > p:last-child {
+  margin-bottom: 0;
+}
+.installation-help code,
+.field small code {
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+.service-state {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.service-state.ok {
+  color: var(--accent);
+}
+.service-state.problem {
+  color: #925046;
+}
+[data-theme="dark"] .service-state.problem {
+  color: #f0a79b;
+}

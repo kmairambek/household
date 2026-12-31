@@ -60,6 +60,11 @@ const Connections = lazy(() =>
     default: module.Connections,
   })),
 );
+const Installation = lazy(() =>
+  import("./components/Installation").then((module) => ({
+    default: module.Installation,
+  })),
+);
 
 export default function App() {
   useTranslation();
@@ -91,6 +96,7 @@ export default function App() {
     authenticated,
     setAuthenticated,
     registration,
+    firstVisit,
     config,
     state,
     account,
@@ -205,6 +211,7 @@ export default function App() {
     ) : (
       <Login
         registration={registration}
+        firstVisit={firstVisit}
         config={config}
         invite={invite}
         onDismissInvite={() => setInvite("")}
@@ -267,6 +274,7 @@ export default function App() {
       household: t("app.household"),
       account: t("app.your_account"),
       connections: t("app.connections"),
+      installation: t("installation.title"),
       search: t("app.search"),
       templates: t("templates.title"),
       spaces: t("telegram.spaces"),
@@ -419,6 +427,7 @@ export default function App() {
                 "settings",
                 "removed",
                 "new_collection",
+                "installation",
               ].includes(view)
                 ? "active"
                 : ""
@@ -583,6 +592,7 @@ export default function App() {
                                     new_page: t("page.new_detail"),
                                     new_collection: t("collection.fields_help"),
                                     removed: t("removed.detail"),
+                                    installation: t("installation.detail"),
                                   }[view] ??
                                   t("app.make_this_space_feel_like_home")))}
               </p>
@@ -805,6 +815,9 @@ export default function App() {
                 ["account", t("app.your_account")],
                 ["connections", t("app.connections")],
                 ["settings", t("app.appearance")],
+                ...(account?.user.operator
+                  ? [["installation", t("installation.title")]]
+                  : []),
               ].map(([key, label]) => (
                 <button
                   className="household-choice"
@@ -856,6 +869,11 @@ export default function App() {
                 state={state}
                 onReload={reload}
               />
+            </Suspense>
+          )}
+          {view === "installation" && (
+            <Suspense fallback={<p>{t("data.loading")}</p>}>
+              <Installation state={state} />
             </Suspense>
           )}
           {view === "account" && (

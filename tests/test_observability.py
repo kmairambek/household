@@ -19,8 +19,8 @@ from household.models import AgentTurn, WorkerHeartbeat
 
 
 @pytest.fixture(scope="module")
-def server(tmp_path_factory):
-    yield from app_server.__wrapped__(tmp_path_factory)
+def server(request, tmp_path_factory):
+    yield from app_server.__wrapped__(request, tmp_path_factory)
 
 
 def test_formatter_discards_messages_arguments_exceptions_and_extra_values():

@@ -10,11 +10,28 @@ on screen, from a template, or by asking an assistant that can run on your own c
 - **Nothing is lost.** Every change is recorded and can be undone. Removed things can come back.
 - **Also in Telegram**, as a Mini App and a bot, if you want it.
 
-The app is close to version 1.0. [The road to v1](docs/v1.md) lists what works and what is missing.
+## Install it for your family
 
-## Try it
+You need Docker on a computer that stays on, and a name that points to it.
 
-You need Docker with Compose. For a local assistant, also install [Ollama](https://ollama.com).
+```sh
+git clone --branch v1.0.0 https://github.com/kmairambek/household.git && cd household
+python3 scripts/configure.py --host family.example.com      # add --small for 2 GB of memory
+docker compose up -d
+docker compose logs api                                      # shows the setup code
+```
+
+Open the address, enter the code, and choose your language, timezone and currency. That is all. The
+[installation guide](docs/deployment.md) explains the small setup, a server inside your own network, and the
+next steps. The [runbook](docs/runbook.md) covers backups, upgrades and restores.
+
+People have one of four roles. An **owner** manages people and connections. An **adult** builds
+collections and pages. A **member** adds and changes entries. A **viewer** can only look. The server
+checks permissions for the person asking, every time.
+
+## Try it with demo data
+
+From a clone of this repository, with Docker and Compose. For a local assistant, also install [Ollama](https://ollama.com).
 
 ```sh
 python3 scripts/local.py up               # or: up --simulator, to skip the model
@@ -30,16 +47,6 @@ python3 scripts/local.py up --lan         # also reachable from a phone on your 
 ```
 
 Then follow the [local walkthrough](docs/local-testing.md).
-
-## Run it for your family
-
-[Deploy](docs/deployment.md) on a server with your own domain, then use the
-[runbook](docs/runbook.md) for backups, upgrades and restores. The optional
-[Telegram guide](docs/telegram.md) sets up the bot.
-
-People have one of four roles. An **owner** manages people and connections. An **adult** builds
-collections and pages. A **member** adds and changes entries. A **viewer** can only look. The server
-checks permissions for the person asking, every time.
 
 ## Connect an assistant
 
@@ -83,7 +90,10 @@ request. The kernel locks the household, applies all of it or none of it, and re
 PostgreSQL row security separates households.
 
 - [Architecture](docs/architecture.md) and [security](docs/security.md)
+- [The contract 1.0](docs/contract.md): what later versions may and may not change
 - [Connect your own programs](docs/integrations.md)
+- [Telegram](docs/telegram.md): the bot and the Mini App
+- [What 1.0 can do, and what comes later](docs/v1.md)
 - [How the assistant plans](docs/assistant-planning.md)
 - [Templates](docs/templates.md): give your setup to others, or write one
 - [Languages and speech](docs/languages.md)

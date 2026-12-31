@@ -40,6 +40,7 @@ from .kernel import (
     resources,
     transaction_actor,
     undo,
+    undoable,
 )
 from .models import ChangeSet, HeldDraft
 from .pages import checked, shown_components, weave
@@ -187,11 +188,21 @@ def apply_tool(actor, data):
 
 
 def undo_tool(actor, data):
+    """A repeated call finds the change already undone. After a redo it can be undone once more."""
+    earlier = (
+        ChangeSet.objects.filter(household_id=actor.household_id, actor=actor, undo_of_id=data.change_id)
+        .order_by("-version")
+        .first()
+    )
+    if earlier and undoable(actor, [earlier]):
+        return receipt(earlier, actor)
+    number = earlier.version if earlier else 0
     return undo(
         actor,
         data.change_id,
         UndoRequest(
-            expected_version=max(1, actor.household.version), idempotency_key=f"mcp-undo:{data.change_id}"
+            expected_version=max(1, actor.household.version),
+            idempotency_key=f"mcp-undo:{data.change_id}:{number}",
         ),
     )
 

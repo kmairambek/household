@@ -449,6 +449,20 @@ def call_model(messages, config=None):
             return result["message"]["content"] if local else result["choices"][0]["message"]["content"]
 
 
+def listed_models(client, provider, endpoint):
+    """The models a service says it has."""
+    local = provider == "local"
+    address = (
+        f"{endpoint.scheme}://{endpoint.netloc}/api/tags"
+        if local
+        else endpoint.geturl().rstrip("/") + "/models"
+    )
+    with client.stream("GET", address, headers=provider_headers(provider, endpoint)) as response:
+        data = bounded_json(response)
+    names = [m.get("name" if local else "id") for m in data.get("models" if local else "data", [])]
+    return sorted(name for name in names if isinstance(name, str) and name)
+
+
 def probe_provider(actor, provider=None, model=None):
     with transaction.atomic():
         _, actor = transaction_actor(actor)
@@ -484,18 +498,8 @@ def probe_provider(actor, provider=None, model=None):
         with httpx.Client(
             timeout=httpx.Timeout(5, connect=3), follow_redirects=False, trust_env=False
         ) as client:
-            with client.stream(
-                "GET",
-                origin + "/api/tags" if local else endpoint.geturl().rstrip("/") + "/models",
-                headers=headers,
-            ) as response:
-                data = bounded_json(response)
-            models = (
-                [m.get("name", "") for m in data.get("models", [])]
-                if local
-                else [m.get("id", "") for m in data.get("data", [])]
-            )
-            result["available_models"] = sorted(m for m in models if isinstance(m, str) and m)[:100]
+            models = listed_models(client, info["provider"], endpoint)
+            result["available_models"] = models[:100]
             if info["model"] not in models:
                 return {
                     **result,

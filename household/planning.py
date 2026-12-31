@@ -337,11 +337,6 @@ def generation_schema(base, context, intent, results, request_key, cloud=False):
     types = {r["key"]: r["body"] for r in context["resources"] if r["kind"] == "type"}
     people = [person["name"] for person in context.get("members", [])]
     definitions = schema["$defs"]
-    if "Component" in definitions:
-        kinds = definitions["Component"]["properties"]["kind"].get("enum", [])
-        definitions["Component"]["properties"]["kind"]["enum"] = [
-            kind for kind in kinds if kind != "daily_totals"
-        ]
     if "oneOf" in ops.get("items", {}):
         ops["items"]["oneOf"] = [
             choice

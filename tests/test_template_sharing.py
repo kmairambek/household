@@ -164,6 +164,30 @@ def test_a_setup_travels_without_entries_people_or_the_household(garden, another
     assert not Resource.objects.filter(household=another_home.household, archived=False).exists()
 
 
+def test_a_reminder_on_a_hidden_date_is_left_out_and_named(owner, another_home):
+    every = {"count": 3, "unit": "day", "until_field": "end"}
+    rule = {"label": "Water", "type_key": "plant", "date_field": "watered", "schedule": "every"}
+    dates = field("watered", "date"), field("end", "date")
+    apply(
+        owner,
+        [
+            collection("plant", *dates),
+            {"op": "workflow.put", "key": "water", "definition": {**rule, "every": every}},
+            {
+                "op": "workflow.put",
+                "key": "always",
+                "definition": {**rule, "every": {**every, "until_field": None}},
+            },
+        ],
+    )
+    apply(owner, [collection("plant", dates[0], field("end", "date", hidden=True))])
+    saved = save(owner, workflow_keys=["water", "always"])
+    assert saved["left_out"] == [{"where": "Water", "what": "End"}]
+    assert len(saved["contents"]["reminders"]) == 1
+    bring(another_home, saved["file"], confirmed=True)
+    assert [body["every"]["until_field"] for body in live(another_home, "workflow").values()] == [None]
+
+
 def test_a_file_never_touches_what_has_the_same_name(garden):
     saved = save(garden, page_keys=["garden"], workflow_keys=["water"])["file"]
     before = {(r.kind, r.key): r.body for r in Resource.objects.all()}

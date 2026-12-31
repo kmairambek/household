@@ -124,9 +124,15 @@ class Selection:
         return {**body, "components": without_lone_rails(blocks)}
 
     def reminder(self, key):
+        """A reminder counts from its dates. Without one of them, because it is hidden, it cannot go along."""
         body = self.body("workflow", key)
         self.add_type(body["type_key"])
-        return body
+        needed = {body["date_field"], (body["every"] or {}).get("until_field")} - {None}
+        labels = {f["key"]: f["label"] for f in self.body("type", body["type_key"])["fields"]}
+        missing = needed - self.fields(body["type_key"]).keys()
+        for name in sorted(missing):
+            self.leave_out(body["label"], labels.get(name, name))
+        return None if missing else body
 
     def type_operations(self):
         """A collection after the ones it points to. Two that point to each other are put in two steps."""
@@ -178,7 +184,9 @@ def export_template(actor, data, locale=None):
     for key in data.type_keys:
         chosen.add_type(key)
     pages = {key: chosen.page(key) for key in dict.fromkeys(data.page_keys)}
-    reminders = {key: chosen.reminder(key) for key in dict.fromkeys(data.workflow_keys)}
+    reminders = {
+        key: body for key in dict.fromkeys(data.workflow_keys) if (body := chosen.reminder(key)) is not None
+    }
     operations = [
         *chosen.type_operations(),
         *(

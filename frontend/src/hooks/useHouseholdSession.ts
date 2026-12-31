@@ -31,6 +31,7 @@ import { applyLocale, defaultConfig, resolveLocale } from "../i18n";
 type AuthSession = {
   authenticated: boolean;
   registration_enabled: boolean;
+  first_visit?: boolean;
   config?: InstallationConfig;
   preferences?: { locale: string };
 };
@@ -49,6 +50,7 @@ export function useHouseholdSession(onReset: () => void) {
   const [offlineAt, setOfflineAt] = useState<number | null>(null);
   const [config, setConfig] = useState<InstallationConfig>(defaultConfig);
   const [registration, setRegistration] = useState(false);
+  const [firstVisit, setFirstVisit] = useState(false);
   const [telegramLink, setTelegramLink] = useState<TelegramSession | null>(
     null,
   );
@@ -103,6 +105,8 @@ export function useHouseholdSession(onReset: () => void) {
     clearTenant();
     setAccount(null);
     setAuthenticated(false);
+    // Whoever signs out has an account, so nobody needs the setup code again.
+    setFirstVisit(false);
     window.history.replaceState({}, "", isTelegramEntry() ? "/tg/" : "/");
     window.dispatchEvent(new PopStateEvent("popstate"));
   }, [clearTenant]);
@@ -301,6 +305,7 @@ export function useHouseholdSession(onReset: () => void) {
           }
           setAuthenticated(r.authenticated);
           setRegistration(r.registration_enabled);
+          setFirstVisit(Boolean(r.first_visit));
         })
         .catch((e) => {
           if (!current()) return;
@@ -462,6 +467,7 @@ export function useHouseholdSession(onReset: () => void) {
     authenticated,
     setAuthenticated,
     registration,
+    firstVisit,
     config,
     state,
     account,

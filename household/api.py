@@ -20,11 +20,12 @@ from pydantic import Field, ValidationError
 
 from household_sdk.contracts import ChangeRequest, Contract, Key, ReadQuery, UndoRequest
 
+from . import first_visit
 from .agent import provider_info, run_turn
 from .auth_security import clear_budget, login_budget, registration_budget
 from .db import db_endpoint, run_db
 from .kernel import KernelError, describe, execute, fail, query_rows, receipt, transaction_actor, undo
-from .localization import client_config, preferences_for, resolve_locale
+from .localization import HomeChoices, client_config, preferences_for, resolve_locale
 from .models import ChangeSet, Member, Notification
 from .observability import (
     CONTEXT,
@@ -122,11 +123,13 @@ class LoginInput(Contract):
     password: str = Field(min_length=1, max_length=200)
 
 
-class RegisterInput(LoginInput):
+class RegisterInput(LoginInput, HomeChoices):
     username: str = Field(min_length=1, max_length=150, pattern=r"^[\w.@+-]+$")
     name: str = Field(min_length=1, max_length=80, pattern=r"\S")
     household_name: str | None = Field(default=None, min_length=1, max_length=100, pattern=r"\S")
     invite_token: str | None = Field(default=None, min_length=32, max_length=200)
+    # Only for the very first account of an installation, see first_visit.
+    setup_code: str | None = Field(default=None, max_length=40)
 
 
 class AgentInput(Contract):
@@ -192,6 +195,7 @@ def start_session(request, user):
 def health():
     with connection.cursor() as cursor:
         cursor.execute("SELECT 1")
+    first_visit.greet()
     return {"status": "ok", "protocol": "household.v1"}
 
 
@@ -215,8 +219,11 @@ def session(request: Request):
     try:
         user_for(request)
     except KernelError:
+        if new := first_visit.needed():
+            first_visit.announce()
         return {
             "authenticated": False,
+            "first_visit": new,
             "registration_enabled": settings.HOUSEHOLD_REGISTRATION,
             "config": client_config(request),
             "resolved_locale": resolve_locale(request=request),
@@ -265,24 +272,31 @@ def register(request: Request):
     from .accounts import accept_invite, create_household
 
     data = RegisterInput.model_validate_json(request.body)
-    if not settings.HOUSEHOLD_REGISTRATION and not data.invite_token:
+    first = first_visit.needed()
+    if not settings.HOUSEHOLD_REGISTRATION and not data.invite_token and not first:
         fail("registration_closed", "Registration is disabled on this installation", 403)
     if not data.invite_token and not data.household_name:
         fail("household_required", "Provide a household name or invitation token", 422)
     registration_budget(request)
-    user = get_user_model()(username=data.username, first_name=data.name)
+    if first:
+        first_visit.check(data.setup_code)
+    basics = data.basics()
+    # Whoever has read the server's log runs the server.
+    user = get_user_model()(username=data.username, first_name=data.name, is_staff=first)
     try:
         validate_password(data.password, user)
     except DjangoValidationError as exc:
         fail("weak_password", " ".join(exc.messages))
     try:
         with transaction.atomic():
+            if first:
+                first_visit.claim()
             user.set_password(data.password)
             user.save()
             if data.invite_token:
                 actor = accept_invite(user, data.invite_token)
             else:
-                actor = create_household(user, data.household_name.strip())
+                actor = create_household(user, data.household_name.strip(), basics)
     except IntegrityError:
         fail("registration_failed", "That username is unavailable", 409)
     start_session(request, user)
@@ -458,6 +472,10 @@ register_attachment_routes(api, db_endpoint)
 from .lifecycle import register_lifecycle_routes  # noqa: E402
 
 register_lifecycle_routes(api, db_endpoint)
+
+from .installation import register_installation_routes  # noqa: E402
+
+register_installation_routes(api, db_endpoint)
 
 from .telegram_api import register_telegram_routes  # noqa: E402
 from .telegram_deliveries import register_telegram_connection_routes  # noqa: E402

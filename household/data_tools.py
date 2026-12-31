@@ -63,12 +63,14 @@ def parse_value(field, value, known):
     if value == "":
         return None
     kind = field["kind"]
+    if kind in GUARDED:
+        value = unguard(value)
     if kind == "tags":
         return [tag for tag in (" ".join(part.split()) for part in value.split(",")) if tag] or None
     if kind == "file":
         fail("csv_files", "Files cannot be imported. Leave that column out.", 422, {"field": field["key"]})
     if kind in ("member", "record"):
-        return find(field, known[field["key"]], unguard(value))
+        return find(field, known[field["key"]], value)
     if kind == "number":
         try:
             number = float(value)

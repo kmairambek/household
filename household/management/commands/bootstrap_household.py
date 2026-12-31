@@ -24,7 +24,8 @@ class Command(BaseCommand):
     def handle(self, *args, **options):
         import sys
 
-        user = get_user_model()(username=options["username"], first_name=options["name"])
+        first = not get_user_model().objects.exists()
+        user = get_user_model()(username=options["username"], first_name=options["name"], is_staff=first)
         if get_user_model().objects.filter(username=user.username).exists():
             raise CommandError("Username already exists; no changes made")
         password = sys.stdin.readline().rstrip("\n") if options["password_stdin"] else getpass("Password: ")

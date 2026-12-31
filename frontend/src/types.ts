@@ -60,8 +60,7 @@ export type Component = {
     | "agenda"
     | "chart"
     | "list"
-    | "gallery"
-    | "daily_totals";
+    | "gallery";
   chart?: {
     type: "bar" | "line" | "area" | "donut" | "progress";
     target?: string | number | null;
@@ -250,7 +249,13 @@ export type Account = {
     dm_ready: boolean;
     bot_username: string;
   };
-  user: { id: number; username: string; name: string; has_password?: boolean };
+  user: {
+    id: number;
+    username: string;
+    name: string;
+    has_password?: boolean;
+    /** Runs the server. */ operator?: boolean;
+  };
   households: { id: string; name: string; role: string; member_id: number }[];
   active_household_id: string | null;
   config?: InstallationConfig;

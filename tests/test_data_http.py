@@ -32,7 +32,7 @@ class Scanner(socketserver.BaseRequestHandler):
 
 
 @pytest.fixture(scope="module")
-def server(tmp_path_factory):
+def server(request, tmp_path_factory):
     scanner = socketserver.ThreadingTCPServer(("127.0.0.1", 0), Scanner)
     thread = threading.Thread(target=scanner.serve_forever, daemon=True)
     thread.start()
@@ -47,7 +47,7 @@ def server(tmp_path_factory):
                 "CLAMAV_PORT": str(scanner.server_address[1]),
             },
         ):
-            yield from app_server.__wrapped__(tmp_path_factory)
+            yield from app_server.__wrapped__(request, tmp_path_factory)
     finally:
         scanner.shutdown()
         scanner.server_close()

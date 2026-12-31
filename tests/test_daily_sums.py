@@ -38,11 +38,10 @@ def test_daily_sums_follow_household_month_and_permissions_before_limit(owner):
     )
     query = Query(
         type_key="note",
-        period="current_month",
-        date_field="when",
+        period={"kind": "this_month", "field": "when"},
         aggregate="sum",
         aggregate_field="amount",
-        group_by_day=True,
+        group_by={"field": "when", "bucket": "day"},
         limit=1,
     )
     with patch("household.queries.timezone.now", return_value=datetime(2026, 9, 11, tzinfo=timezone.utc)):
@@ -67,4 +66,4 @@ def test_period_cannot_filter_on_a_private_field(owner):
         ],
     )
     with pytest.raises(KernelError, match="unavailable field"):
-        query_rows(owner, Query(type_key="note", period="current_month", date_field="when"))
+        query_rows(owner, Query(type_key="note", period={"kind": "this_month", "field": "when"}))

@@ -1,6 +1,7 @@
 # Household operations runbook
 
-Commands run from the repository root with its private `.env`. Keep the release tag, image
+**More → This installation** in the app shows how the services and the last backup are doing. Commands run
+from the repository root with its private `.env`. Keep the release tag, image
 versions and `.env` in a separate encrypted operator backup. Never post logs or dumps publicly.
 
 ## Daily backups and a restore drill
@@ -82,6 +83,11 @@ Do not restore `.env` or certificate material from an untrusted source. Caddy ca
 certificates when DNS/80/443 are correct; its volume contains private keys if you back it up.
 
 ## Upgrade and rollback
+
+For a family server, the short way is enough: take a pinned backup with the commands below, check out the new
+tag, set `HOUSEHOLD_VERSION` in `.env` to it, and run `docker compose up -d`. Migrations run by themselves.
+From 0.3.0, also set `HOUSEHOLD_IMAGE_PREFIX=ghcr.io/kmairambek/household` and
+`COMPOSE_PROFILES=production,voice,attachments` (only the services you use). The careful way:
 
 1. Note the current tag/image version. Set `HOUSEHOLD_AUTO_MIGRATE=false`.
 2. Stop the worker/API for a schema upgrade. Take a fresh **pinned** backup and pass the

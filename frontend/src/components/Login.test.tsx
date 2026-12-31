@@ -57,3 +57,39 @@ it("does not overwrite an existing preference with the automatic browser languag
     "/auth/login",
   ]);
 });
+it("asks the first person for the setup code and where the family lives", async () => {
+  const login = vi.fn();
+  const { container } = render(
+    <Login
+      config={{ ...defaultConfig, default_currency: "EUR" }}
+      registration={false}
+      firstVisit
+      invite=""
+      onLogin={login}
+      onDismissInvite={vi.fn()}
+    />,
+  );
+  screen.getByRole("heading", { name: "Set up your household" });
+  screen.getByText("docker compose logs api");
+  expect(screen.queryByText(/Already have an account/)).toBeNull();
+  const type = (label: RegExp, value: string) =>
+    fireEvent.change(screen.getByLabelText(label), { target: { value } });
+  type(/^Setup code/, "ABCD-EFGH-JKLM");
+  type(/^Your name/, "Ann");
+  type(/^Household name/, "Home");
+  type(/^Username/, "ann");
+  type(/^Password/, "a-long-password");
+  type(/^Time zone/i, "Asia/Bishkek");
+  fireEvent.submit(container.querySelector("form")!);
+  await waitFor(() => expect(login).toHaveBeenCalled());
+  expect(api).toHaveBeenCalledWith("/auth/register", {
+    setup_code: "ABCD-EFGH-JKLM",
+    name: "Ann",
+    household_name: "Home",
+    username: "ann",
+    password: "a-long-password",
+    timezone: "Asia/Bishkek",
+    currency: "EUR",
+    locale: "en",
+  });
+});

@@ -11,11 +11,11 @@ from test_http import server as app_server
 
 
 @pytest.fixture(scope="module")
-def server(tmp_path_factory):
+def server(request, tmp_path_factory):
     with patch.dict(
         os.environ, {"AI_PROVIDER": "mock", "AI_MODEL": "simulator-v1", "HOUSEHOLD_ALLOW_SIMULATOR": "true"}
     ):
-        yield from app_server.__wrapped__(tmp_path_factory)
+        yield from app_server.__wrapped__(request, tmp_path_factory)
 
 
 def next_event(lines):

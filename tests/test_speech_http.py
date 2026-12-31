@@ -30,13 +30,13 @@ class SpeechStub(BaseHTTPRequestHandler):
 
 
 @pytest.fixture(scope="module")
-def server(tmp_path_factory):
+def server(request, tmp_path_factory):
     speech = ThreadingHTTPServer(("127.0.0.1", 0), SpeechStub)
     thread = threading.Thread(target=speech.serve_forever, daemon=True)
     thread.start()
     try:
         with patch.dict(os.environ, {"SPEECH_BASE_URL": f"http://127.0.0.1:{speech.server_port}"}):
-            yield from app_server.__wrapped__(tmp_path_factory)
+            yield from app_server.__wrapped__(request, tmp_path_factory)
     finally:
         speech.shutdown()
         speech.server_close()

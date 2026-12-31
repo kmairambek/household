@@ -1,0 +1,1572 @@
+{
+  "$defs": {
+    "ArchiveConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "op": {
+          "enum": [
+            "config.archive",
+            "config.restore"
+          ],
+          "title": "Op",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "type",
+            "page",
+            "query",
+            "relation",
+            "workflow"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "key": {
+          "pattern": "^[a-z][a-z0-9_]{0,63}$",
+          "title": "Key",
+          "type": "string"
+        }
+      },
+      "required": [
+        "op",
+        "kind",
+        "key"
+      ],
+      "title": "ArchiveConfig",
+      "type": "object"
+    },
+    "ArchiveFile": {
+      "additionalProperties": false,
+      "properties": {
+        "op": {
+          "enum": [
+            "files.archive",
+            "files.restore"
+          ],
+          "title": "Op",
+          "type": "string"
+        },
+        "key": {
+          "pattern": "^[a-z][a-z0-9_]{0,63}$",
+          "title": "Key",
+          "type": "string"
+        }
+      },
+      "required": [
+        "op",
+        "key"
+      ],
+      "title": "ArchiveFile",
+      "type": "object"
+    },
+    "ArchiveRecord": {
+      "additionalProperties": false,
+      "properties": {
+        "op": {
+          "enum": [
+            "records.archive",
+            "records.restore"
+          ],
+          "title": "Op",
+          "type": "string"
+        },
+        "key": {
+          "pattern": "^[a-z][a-z0-9_]{0,63}$",
+          "title": "Key",
+          "type": "string"
+        }
+      },
+      "required": [
+        "op",
+        "key"
+      ],
+      "title": "ArchiveRecord",
+      "type": "object"
+    },
+    "ArrangePage": {
+      "additionalProperties": false,
+      "description": "How one person sees a shared page. Never changes the page or what anyone else sees.",
+      "properties": {
+        "op": {
+          "const": "ui.arrange_page",
+          "title": "Op",
+          "type": "string"
+        },
+        "key": {
+          "pattern": "^[a-z][a-z0-9_]{0,63}$",
+          "title": "Key",
+          "type": "string"
+        },
+        "components": {
+          "description": "Blocks in this person's order. Unlisted blocks keep their shared place. Empty returns to the shared page.",
+          "items": {
+            "$ref": "#/$defs/BlockView"
+          },
+          "maxItems": 20,
+          "title": "Components",
+          "type": "array"
+        }
+      },
+      "required": [
+        "op",
+        "key",
+        "components"
+      ],
+      "title": "ArrangePage",
+      "type": "object"
+    },
+    "AttachFile": {
+      "additionalProperties": false,
+      "properties": {
+        "op": {
+          "const": "files.attach",
+          "title": "Op",
+          "type": "string"
+        },
+        "key": {
+          "pattern": "^[a-z][a-z0-9_]{0,63}$",
+          "title": "Key",
+          "type": "string"
+        },
+        "upload_id": {
+          "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+          "title": "Upload Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "op",
+        "key",
+        "upload_id"
+      ],
+      "title": "AttachFile",
+      "type": "object"
+    },
+    "BlockView": {
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "description": "The key of a block on the shared page",
+          "pattern": "^[a-z][a-z0-9_]{0,63}$",
+          "title": "Key",
+          "type": "string"
+        },
+        "hidden": {
+          "default": false,
+          "title": "Hidden",
+          "type": "boolean"
+        },
+        "where": {
+          "description": "Extra filters; they only narrow what the block shows",
+          "items": {
+            "$ref": "#/$defs/Predicate"
+          },
+          "maxItems": 4,
+          "title": "Where",
+          "type": "array"
+        }
+      },
+      "required": [
+        "key"
+      ],
+      "title": "BlockView",
+      "type": "object"
+    },
+    "Chart": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "enum": [
+            "bar",
+            "line",
+            "area",
+            "donut",
+            "progress"
+          ],
+          "title": "Type",
+          "type": "string"
+        },
+        "target": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "integer"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Target"
+        },
+        "show_values": {
+          "default": true,
+          "title": "Show Values",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "title": "Chart",
+      "type": "object"
+    },
+    "Component": {
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "pattern": "^[a-z][a-z0-9_]{0,63}$",
+          "title": "Key",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "table",
+            "cards",
+            "form",
+            "metric",
+            "text",
+            "agenda",
+            "chart",
+            "list",
+            "gallery"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "title": {
+          "maxLength": 100,
+          "minLength": 1,
+          "title": "Title",
+          "type": "string"
+        },
+        "type_key": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z][a-z0-9_]{0,63}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Type Key"
+        },
+        "query_key": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z][a-z0-9_]{0,63}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Query Key"
+        },
+        "fields": {
+          "items": {
+            "pattern": "^[a-z][a-z0-9_]{0,63}$",
+            "type": "string"
+          },
+          "maxItems": 12,
+          "title": "Fields",
+          "type": "array"
+        },
+        "text": {
+          "default": "",
+          "maxLength": 1000,
+          "title": "Text",
+          "type": "string"
+        },
+        "span": {
+          "default": "full",
+          "enum": [
+            "full",
+            "half",
+            "third"
+          ],
+          "title": "Span",
+          "type": "string"
+        },
+        "date_mode": {
+          "default": "date",
+          "enum": [
+            "date",
+            "yearly"
+          ],
+          "title": "Date Mode",
+          "type": "string"
+        },
+        "rail": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z][a-z0-9_]{0,63}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Rail"
+        },
+        "chart": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Chart"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "compare": {
+          "default": false,
+          "title": "Compare",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "key",
+        "kind",
+        "title"
+      ],
+      "title": "Component",
+      "type": "object"
+    },
+    "CreateRecord": {
+      "additionalProperties": false,
+      "properties": {
+        "op": {
+          "const": "records.create",
+          "title": "Op",
+          "type": "string"
+        },
+        "key": {
+          "pattern": "^[a-z][a-z0-9_]{0,63}$",
+          "title": "Key",
+          "type": "string"
+        },
+        "type_key": {
+          "pattern": "^[a-z][a-z0-9_]{0,63}$",
+          "title": "Type Key",
+          "type": "string"
+        },
+        "data": {
+          "patternProperties": {
+            "^[a-z][a-z0-9_]{0,63}$": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "boolean"
+                },
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 20,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "title": "Data",
+          "type": "object"
+        },
+        "visibility": {
+          "default": "household",
+          "enum": [
+            "household",
+            "adults",
+            "private"
+          ],
+          "title": "Visibility",
+          "type": "string"
+        }
+      },
+      "required": [
+        "op",
+        "key",
+        "type_key",
+        "data"
+      ],
+      "title": "CreateRecord",
+      "type": "object"
+    },
+    "FieldDef": {
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "pattern": "^[a-z][a-z0-9_]{0,63}$",
+          "title": "Key",
+          "type": "string"
+        },
+        "label": {
+          "maxLength": 100,
+          "minLength": 1,
+          "title": "Label",
+          "type": "string"
+        },
+        "kind": {
+          "description": "number: counts, weights, temperatures, durations, scores. money: only prices and payments. choice: one of a fixed list in options. tags: several short words. link: a web address. member: someone with their own account in this household; use text for a child, pet or anybody else. record: an entry of the collection in type_key. file: photos, videos, sound recordings, scans or PDFs that people upload",
+          "enum": [
+            "text",
+            "number",
+            "money",
+            "date",
+            "datetime",
+            "boolean",
+            "choice",
+            "tags",
+            "link",
+            "member",
+            "record",
+            "file"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "required": {
+          "default": false,
+          "title": "Required",
+          "type": "boolean"
+        },
+        "options": {
+          "items": {
+            "maxLength": 100,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 30,
+          "title": "Options",
+          "type": "array"
+        },
+        "type_key": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z][a-z0-9_]{0,63}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Only for kind record: the collection to choose from",
+          "title": "Type Key"
+        },
+        "accept": {
+          "description": "Only for kind file: what may be added. Empty: anything",
+          "items": {
+            "enum": [
+              "image",
+              "video",
+              "audio",
+              "pdf",
+              "text"
+            ],
+            "type": "string"
+          },
+          "maxItems": 5,
+          "title": "Accept",
+          "type": "array"
+        },
+        "min": {
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "ge": -1000000000000000.0,
+              "le": 1000000000000000.0
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Only for kind number: lowest value",
+          "title": "Min"
+        },
+        "max": {
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "ge": -1000000000000000.0,
+              "le": 1000000000000000.0
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Only for kind number: highest value",
+          "title": "Max"
+        },
+        "read": {
+          "default": "household",
+          "enum": [
+            "household",
+            "adults",
+            "private"
+          ],
+          "title": "Read",
+          "type": "string"
+        },
+        "sealed": {
+          "default": false,
+          "title": "Sealed",
+          "type": "boolean"
+        },
+        "hidden": {
+          "default": false,
+          "description": "Keep saved values but stop showing and asking for this field",
+          "title": "Hidden",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "key",
+        "label",
+        "kind"
+      ],
+      "title": "FieldDef",
+      "type": "object"
+    },
+    "GroupBy": {
+      "additionalProperties": false,
+      "properties": {
+        "field": {
+          "pattern": "^[a-z][a-z0-9_]{0,63}$",
+          "title": "Field",
+          "type": "string"
+        },
+        "bucket": {
+          "anyOf": [
+            {
+              "enum": [
+                "day",
+                "week",
+                "month",
+                "year"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Bucket"
+        },
+        "top": {
+          "default": 12,
+          "maximum": 31,
+          "minimum": 1,
+          "title": "Top",
+          "type": "integer"
+        },
+        "others": {
+          "default": true,
+          "title": "Others",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "field"
+      ],
+      "title": "GroupBy",
+      "type": "object"
+    },
+    "LinkRecord": {
+      "additionalProperties": false,
+      "properties": {
+        "op": {
+          "const": "records.link",
+          "title": "Op",
+          "type": "string"
+        },
+        "key": {
+          "pattern": "^[a-z][a-z0-9_]{0,63}$",
+          "title": "Key",
+          "type": "string"
+        },
+        "relation_key": {
+          "pattern": "^[a-z][a-z0-9_]{0,63}$",
+          "title": "Relation Key",
+          "type": "string"
+        },
+        "from_key": {
+          "pattern": "^[a-z][a-z0-9_]{0,63}$",
+          "title": "From Key",
+          "type": "string"
+        },
+        "to_key": {
+          "pattern": "^[a-z][a-z0-9_]{0,63}$",
+          "title": "To Key",
+          "type": "string"
+        }
+      },
+      "required": [
+        "op",
+        "key",
+        "relation_key",
+        "from_key",
+        "to_key"
+      ],
+      "title": "LinkRecord",
+      "type": "object"
+    },
+    "PageDef": {
+      "additionalProperties": false,
+      "properties": {
+        "title": {
+          "maxLength": 100,
+          "minLength": 1,
+          "title": "Title",
+          "type": "string"
+        },
+        "description": {
+          "default": "",
+          "maxLength": 240,
+          "title": "Description",
+          "type": "string"
+        },
+        "order": {
+          "default": 0,
+          "maximum": 100,
+          "minimum": 0,
+          "title": "Order",
+          "type": "integer"
+        },
+        "icon": {
+          "anyOf": [
+            {
+              "maxLength": 40,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Icon"
+        },
+        "components": {
+          "items": {
+            "$ref": "#/$defs/Component"
+          },
+          "maxItems": 20,
+          "title": "Components",
+          "type": "array"
+        },
+        "policy": {
+          "$ref": "#/$defs/Policy"
+        }
+      },
+      "required": [
+        "title"
+      ],
+      "title": "PageDef",
+      "type": "object"
+    },
+    "Period": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
+            "this_week",
+            "last_week",
+            "this_month",
+            "last_month",
+            "last_7_days",
+            "last_30_days",
+            "last_90_days",
+            "this_year",
+            "last_12_months",
+            "all_time"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "field": {
+          "pattern": "^[a-z][a-z0-9_]{0,63}$",
+          "title": "Field",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "field"
+      ],
+      "title": "Period",
+      "type": "object"
+    },
+    "Policy": {
+      "additionalProperties": false,
+      "properties": {
+        "read": {
+          "default": "household",
+          "enum": [
+            "household",
+            "adults",
+            "private"
+          ],
+          "title": "Read",
+          "type": "string"
+        },
+        "write": {
+          "default": "adults",
+          "enum": [
+            "household",
+            "adults",
+            "private"
+          ],
+          "title": "Write",
+          "type": "string"
+        },
+        "sealed": {
+          "default": false,
+          "title": "Sealed",
+          "type": "boolean"
+        }
+      },
+      "title": "Policy",
+      "type": "object"
+    },
+    "Predicate": {
+      "additionalProperties": false,
+      "properties": {
+        "field": {
+          "pattern": "^[a-z][a-z0-9_]{0,63}$",
+          "title": "Field",
+          "type": "string"
+        },
+        "op": {
+          "enum": [
+            "eq",
+            "ne",
+            "lt",
+            "lte",
+            "gt",
+            "gte",
+            "contains",
+            "in",
+            "is_empty"
+          ],
+          "title": "Op",
+          "type": "string"
+        },
+        "value": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "integer"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "boolean"
+            },
+            {
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Value"
+        }
+      },
+      "required": [
+        "field",
+        "op"
+      ],
+      "title": "Predicate",
+      "type": "object"
+    },
+    "PutPage": {
+      "additionalProperties": false,
+      "properties": {
+        "op": {
+          "const": "ui.put_page",
+          "title": "Op",
+          "type": "string"
+        },
+        "key": {
+          "description": "Stable page key. Use home to configure the household homepage; other keys configure custom spaces.",
+          "pattern": "^[a-z][a-z0-9_]{0,63}$",
+          "title": "Key",
+          "type": "string"
+        },
+        "definition": {
+          "$ref": "#/$defs/PageDef"
+        }
+      },
+      "required": [
+        "op",
+        "key",
+        "definition"
+      ],
+      "title": "PutPage",
+      "type": "object"
+    },
+    "PutQuery": {
+      "additionalProperties": false,
+      "properties": {
+        "op": {
+          "const": "query.save",
+          "title": "Op",
+          "type": "string"
+        },
+        "key": {
+          "pattern": "^[a-z][a-z0-9_]{0,63}$",
+          "title": "Key",
+          "type": "string"
+        },
+        "definition": {
+          "$ref": "#/$defs/Query"
+        }
+      },
+      "required": [
+        "op",
+        "key",
+        "definition"
+      ],
+      "title": "PutQuery",
+      "type": "object"
+    },
+    "PutRelation": {
+      "additionalProperties": false,
+      "description": "Kept for households that already use it. New collections use a field of kind record.",
+      "properties": {
+        "op": {
+          "const": "schema.put_relation",
+          "title": "Op",
+          "type": "string"
+        },
+        "key": {
+          "pattern": "^[a-z][a-z0-9_]{0,63}$",
+          "title": "Key",
+          "type": "string"
+        },
+        "label": {
+          "maxLength": 100,
+          "minLength": 1,
+          "title": "Label",
+          "type": "string"
+        },
+        "from_type": {
+          "pattern": "^[a-z][a-z0-9_]{0,63}$",
+          "title": "From Type",
+          "type": "string"
+        },
+        "to_type": {
+          "pattern": "^[a-z][a-z0-9_]{0,63}$",
+          "title": "To Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "op",
+        "key",
+        "label",
+        "from_type",
+        "to_type"
+      ],
+      "title": "PutRelation",
+      "type": "object"
+    },
+    "PutType": {
+      "additionalProperties": false,
+      "properties": {
+        "op": {
+          "const": "schema.put_type",
+          "title": "Op",
+          "type": "string"
+        },
+        "key": {
+          "pattern": "^[a-z][a-z0-9_]{0,63}$",
+          "title": "Key",
+          "type": "string"
+        },
+        "definition": {
+          "$ref": "#/$defs/TypeDef"
+        }
+      },
+      "required": [
+        "op",
+        "key",
+        "definition"
+      ],
+      "title": "PutType",
+      "type": "object"
+    },
+    "PutWorkflow": {
+      "additionalProperties": false,
+      "properties": {
+        "op": {
+          "const": "workflow.put",
+          "title": "Op",
+          "type": "string"
+        },
+        "key": {
+          "pattern": "^[a-z][a-z0-9_]{0,63}$",
+          "title": "Key",
+          "type": "string"
+        },
+        "definition": {
+          "$ref": "#/$defs/WorkflowDef"
+        }
+      },
+      "required": [
+        "op",
+        "key",
+        "definition"
+      ],
+      "title": "PutWorkflow",
+      "type": "object"
+    },
+    "Query": {
+      "additionalProperties": false,
+      "properties": {
+        "type_key": {
+          "pattern": "^[a-z][a-z0-9_]{0,63}$",
+          "title": "Type Key",
+          "type": "string"
+        },
+        "where": {
+          "items": {
+            "$ref": "#/$defs/Predicate"
+          },
+          "maxItems": 8,
+          "title": "Where",
+          "type": "array"
+        },
+        "order_by": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z][a-z0-9_]{0,63}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Order By"
+        },
+        "descending": {
+          "default": false,
+          "title": "Descending",
+          "type": "boolean"
+        },
+        "limit": {
+          "default": 100,
+          "maximum": 200,
+          "minimum": 1,
+          "title": "Limit",
+          "type": "integer"
+        },
+        "aggregate": {
+          "anyOf": [
+            {
+              "enum": [
+                "count",
+                "sum",
+                "avg",
+                "min",
+                "max"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Aggregate"
+        },
+        "aggregate_field": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z][a-z0-9_]{0,63}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Aggregate Field"
+        },
+        "period": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Period"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "group_by": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GroupBy"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "compare": {
+          "anyOf": [
+            {
+              "const": "previous_period",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Compare"
+        }
+      },
+      "required": [
+        "type_key"
+      ],
+      "title": "Query",
+      "type": "object"
+    },
+    "Repeat": {
+      "additionalProperties": false,
+      "description": "How often a reminder comes back, counted from a date in the entry.",
+      "properties": {
+        "count": {
+          "default": 1,
+          "maximum": 366,
+          "minimum": 1,
+          "title": "Count",
+          "type": "integer"
+        },
+        "unit": {
+          "enum": [
+            "hour",
+            "day",
+            "week",
+            "month",
+            "year"
+          ],
+          "title": "Unit",
+          "type": "string"
+        },
+        "time": {
+          "anyOf": [
+            {
+              "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Time"
+        },
+        "date_means": {
+          "default": "last",
+          "enum": [
+            "last",
+            "next"
+          ],
+          "title": "Date Means",
+          "type": "string"
+        },
+        "entries": {
+          "default": "each",
+          "enum": [
+            "each",
+            "newest"
+          ],
+          "title": "Entries",
+          "type": "string"
+        },
+        "until_field": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z][a-z0-9_]{0,63}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Until Field"
+        }
+      },
+      "required": [
+        "unit"
+      ],
+      "title": "Repeat",
+      "type": "object"
+    },
+    "SetTheme": {
+      "additionalProperties": false,
+      "properties": {
+        "op": {
+          "const": "ui.set_theme",
+          "title": "Op",
+          "type": "string"
+        },
+        "scheme": {
+          "default": "light",
+          "enum": [
+            "light",
+            "dark",
+            "auto"
+          ],
+          "title": "Scheme",
+          "type": "string"
+        },
+        "accent": {
+          "default": "teal",
+          "enum": [
+            "teal",
+            "blue",
+            "violet",
+            "forest",
+            "ocean",
+            "sunset",
+            "plum",
+            "slate",
+            "telegram"
+          ],
+          "title": "Accent",
+          "type": "string"
+        },
+        "density": {
+          "default": "comfortable",
+          "enum": [
+            "comfortable",
+            "compact"
+          ],
+          "title": "Density",
+          "type": "string"
+        }
+      },
+      "required": [
+        "op"
+      ],
+      "title": "SetTheme",
+      "type": "object"
+    },
+    "TypeDef": {
+      "additionalProperties": false,
+      "properties": {
+        "label": {
+          "maxLength": 100,
+          "minLength": 1,
+          "title": "Label",
+          "type": "string"
+        },
+        "plural": {
+          "maxLength": 100,
+          "minLength": 1,
+          "title": "Plural",
+          "type": "string"
+        },
+        "title_field": {
+          "pattern": "^[a-z][a-z0-9_]{0,63}$",
+          "title": "Title Field",
+          "type": "string"
+        },
+        "fields": {
+          "items": {
+            "$ref": "#/$defs/FieldDef"
+          },
+          "maxItems": 32,
+          "minItems": 1,
+          "title": "Fields",
+          "type": "array"
+        },
+        "policy": {
+          "$ref": "#/$defs/Policy"
+        }
+      },
+      "required": [
+        "label",
+        "plural",
+        "title_field",
+        "fields"
+      ],
+      "title": "TypeDef",
+      "type": "object"
+    },
+    "UnlinkRecord": {
+      "additionalProperties": false,
+      "properties": {
+        "op": {
+          "const": "records.unlink",
+          "title": "Op",
+          "type": "string"
+        },
+        "key": {
+          "pattern": "^[a-z][a-z0-9_]{0,63}$",
+          "title": "Key",
+          "type": "string"
+        }
+      },
+      "required": [
+        "op",
+        "key"
+      ],
+      "title": "UnlinkRecord",
+      "type": "object"
+    },
+    "UpdateRecord": {
+      "additionalProperties": false,
+      "properties": {
+        "op": {
+          "const": "records.update",
+          "title": "Op",
+          "type": "string"
+        },
+        "key": {
+          "pattern": "^[a-z][a-z0-9_]{0,63}$",
+          "title": "Key",
+          "type": "string"
+        },
+        "data": {
+          "patternProperties": {
+            "^[a-z][a-z0-9_]{0,63}$": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "boolean"
+                },
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 20,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "title": "Data",
+          "type": "object"
+        },
+        "visibility": {
+          "anyOf": [
+            {
+              "enum": [
+                "household",
+                "adults",
+                "private"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Only the person who added the record may change who sees it",
+          "title": "Visibility"
+        }
+      },
+      "required": [
+        "op",
+        "key",
+        "data"
+      ],
+      "title": "UpdateRecord",
+      "type": "object"
+    },
+    "WorkflowDef": {
+      "additionalProperties": false,
+      "properties": {
+        "label": {
+          "maxLength": 100,
+          "minLength": 1,
+          "title": "Label",
+          "type": "string"
+        },
+        "type_key": {
+          "pattern": "^[a-z][a-z0-9_]{0,63}$",
+          "title": "Type Key",
+          "type": "string"
+        },
+        "date_field": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z][a-z0-9_]{0,63}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Date Field"
+        },
+        "days_before": {
+          "default": 30,
+          "maximum": 365,
+          "minimum": 0,
+          "title": "Days Before",
+          "type": "integer"
+        },
+        "schedule": {
+          "default": "date",
+          "enum": [
+            "date",
+            "relative",
+            "weekly",
+            "yearly",
+            "every"
+          ],
+          "title": "Schedule",
+          "type": "string"
+        },
+        "every": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Repeat"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "offset_days": {
+          "default": 0,
+          "maximum": 365,
+          "minimum": -365,
+          "title": "Offset Days",
+          "type": "integer"
+        },
+        "weekdays": {
+          "items": {
+            "type": "integer"
+          },
+          "maxItems": 7,
+          "title": "Weekdays",
+          "type": "array"
+        },
+        "recipients": {
+          "default": "self",
+          "enum": [
+            "self",
+            "adults",
+            "household"
+          ],
+          "title": "Recipients",
+          "type": "string"
+        },
+        "enabled": {
+          "default": true,
+          "title": "Enabled",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "label",
+        "type_key"
+      ],
+      "title": "WorkflowDef",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "protocol": {
+      "const": "household.v1",
+      "default": "household.v1",
+      "title": "Protocol",
+      "type": "string"
+    },
+    "expected_version": {
+      "description": "The household version last read. Only a later change to the same items is a conflict",
+      "minimum": 0,
+      "title": "Expected Version",
+      "type": "integer"
+    },
+    "idempotency_key": {
+      "maxLength": 100,
+      "minLength": 8,
+      "pattern": "^[A-Za-z0-9_:-]+$",
+      "title": "Idempotency Key",
+      "type": "string"
+    },
+    "summary": {
+      "maxLength": 240,
+      "minLength": 1,
+      "title": "Summary",
+      "type": "string"
+    },
+    "operations": {
+      "items": {
+        "discriminator": {
+          "mapping": {
+            "config.archive": "#/$defs/ArchiveConfig",
+            "config.restore": "#/$defs/ArchiveConfig",
+            "files.archive": "#/$defs/ArchiveFile",
+            "files.attach": "#/$defs/AttachFile",
+            "files.restore": "#/$defs/ArchiveFile",
+            "query.save": "#/$defs/PutQuery",
+            "records.archive": "#/$defs/ArchiveRecord",
+            "records.create": "#/$defs/CreateRecord",
+            "records.link": "#/$defs/LinkRecord",
+            "records.restore": "#/$defs/ArchiveRecord",
+            "records.unlink": "#/$defs/UnlinkRecord",
+            "records.update": "#/$defs/UpdateRecord",
+            "schema.put_relation": "#/$defs/PutRelation",
+            "schema.put_type": "#/$defs/PutType",
+            "ui.arrange_page": "#/$defs/ArrangePage",
+            "ui.put_page": "#/$defs/PutPage",
+            "ui.set_theme": "#/$defs/SetTheme",
+            "workflow.put": "#/$defs/PutWorkflow"
+          },
+          "propertyName": "op"
+        },
+        "oneOf": [
+          {
+            "$ref": "#/$defs/PutType"
+          },
+          {
+            "$ref": "#/$defs/CreateRecord"
+          },
+          {
+            "$ref": "#/$defs/UpdateRecord"
+          },
+          {
+            "$ref": "#/$defs/ArchiveRecord"
+          },
+          {
+            "$ref": "#/$defs/PutRelation"
+          },
+          {
+            "$ref": "#/$defs/LinkRecord"
+          },
+          {
+            "$ref": "#/$defs/UnlinkRecord"
+          },
+          {
+            "$ref": "#/$defs/PutPage"
+          },
+          {
+            "$ref": "#/$defs/ArrangePage"
+          },
+          {
+            "$ref": "#/$defs/PutQuery"
+          },
+          {
+            "$ref": "#/$defs/PutWorkflow"
+          },
+          {
+            "$ref": "#/$defs/SetTheme"
+          },
+          {
+            "$ref": "#/$defs/ArchiveConfig"
+          },
+          {
+            "$ref": "#/$defs/AttachFile"
+          },
+          {
+            "$ref": "#/$defs/ArchiveFile"
+          }
+        ]
+      },
+      "maxItems": 200,
+      "minItems": 1,
+      "title": "Operations",
+      "type": "array"
+    }
+  },
+  "required": [
+    "expected_version",
+    "idempotency_key",
+    "summary",
+    "operations"
+  ],
+  "title": "ChangeRequest",
+  "type": "object"
+}

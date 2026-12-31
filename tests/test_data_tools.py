@@ -107,6 +107,20 @@ def test_columns_are_named_as_on_the_screen_and_an_export_can_be_imported_again(
     assert rows == [{"field_1a": "Boiler", "field_2b": 2, "field_3c": "a", "field_4d": "b"}] * 2
 
 
+def test_text_that_looks_like_a_formula_survives_an_export_and_import(owner):
+    fields = [
+        {"key": "title", "label": "Title", "kind": "text", "required": True},
+        {"key": "mood", "label": "Mood", "kind": "choice", "options": ["+1", "Fine"]},
+        {"key": "marks", "label": "Marks", "kind": "tags"},
+    ]
+    data = {"title": "-5 degrees", "mood": "+1", "marks": ["-cold", "ice"]}
+    apply(owner, [make_type(fields=fields), record("one", data=data)])
+    text = export_rows(owner, "note")["csv"]
+    assert text.splitlines()[1] == "'-5 degrees,'+1,\"'-cold, ice\""
+    import_rows(owner, request(1, text))
+    assert [row["body"]["data"] for row in query_rows(owner, Query(type_key="note"))["rows"]] == [data] * 2
+
+
 def test_a_hidden_column_looks_like_one_that_does_not_exist(owner):
     fields = [
         {"key": "title", "label": "Title", "kind": "text", "required": True},

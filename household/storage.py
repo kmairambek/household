@@ -282,6 +282,15 @@ def scan(stream, size):
         start += SCAN_BYTES - SCAN_OVERLAP
 
 
+def scanner_ready():
+    try:
+        with socket.create_connection((settings.CLAMAV_HOST, settings.CLAMAV_PORT), timeout=3) as sock:
+            sock.sendall(b"zPING\0")
+            return sock.recv(16).startswith(b"PONG")
+    except OSError:
+        return False
+
+
 def scan_piece(stream, start, length):
     deadline = time.monotonic() + 60 + length / (2 * MB)
 

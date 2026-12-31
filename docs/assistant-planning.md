@@ -66,9 +66,8 @@ a title plus up to two fields. Metrics can show previous values and deltas.
 Blocks support full/half/third width; two or more blocks sharing a `rail` become a
 touch-scrollable strip.
 
-Legacy `period: current_month`, `date_field`, `group_by_day` and `daily_totals`
-remain readable. Query normalisation happens in memory; deployment does not
-rewrite stored pages. New model schemas exclude `daily_totals`.
+`current_month`, `date_field`, `group_by_day` and `daily_totals` left the contract with 1.0. An upgrade
+rewrites saved queries and pages, and their history, so undo keeps working. See [the contract](contract.md).
 
 ## Starting something new
 

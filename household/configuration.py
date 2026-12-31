@@ -179,8 +179,6 @@ def check_page(actor, definition: PageDef):
                 fail("invalid_page", "Component type differs from saved query")
             if c.kind == "metric" and not q.body["aggregate"]:
                 fail("invalid_page", "Metric saved queries need an aggregate")
-            if c.kind == "daily_totals" and not (query.group_by and query.group_by.bucket == "day"):
-                fail("invalid_page", "Daily totals need a saved daily sum query")
             if c.kind == "chart":
                 if not query.aggregate:
                     fail("invalid_page", "Charts require an aggregate")

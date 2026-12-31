@@ -238,8 +238,7 @@
             "agenda",
             "chart",
             "list",
-            "gallery",
-            "daily_totals"
+            "gallery"
           ],
           "title": "Kind",
           "type": "string"

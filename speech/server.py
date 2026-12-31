@@ -159,8 +159,9 @@ if __name__ == "__main__":
     def initialize():
         try:
             load_model()
-        except Exception:
-            print("Speech model failed to load; retrying on service restart", flush=True)
+        except Exception as error:
+            reason = type(error).__name__
+            print(f"The speech model could not be downloaded or loaded ({reason}). Trying again.", flush=True)
             os._exit(71)
 
     threading.Thread(target=initialize, daemon=True).start()

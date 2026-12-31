@@ -4,6 +4,9 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import pycountry
 from django.conf import settings
+from pydantic import Field
+
+from household_sdk.contracts import Contract
 
 from .kernel import fail
 from .models import UserPreference
@@ -92,3 +95,16 @@ def household_defaults():
         "timezone": settings.HOUSEHOLD_DEFAULT_TIMEZONE,
         "currency": settings.HOUSEHOLD_DEFAULT_CURRENCY,
     }
+
+
+class HomeChoices(Contract):
+    """What somebody may choose while creating a household. Anything left out is the installation's default."""
+
+    locale: str | None = Field(default=None, max_length=20)
+    timezone: str | None = Field(default=None, max_length=64)
+    currency: str | None = Field(default=None, max_length=3)
+
+    def basics(self):
+        checks = {"locale": validate_locale, "timezone": validate_timezone, "currency": validate_currency}
+        chosen = {name: check(value) for name, check in checks.items() if (value := getattr(self, name))}
+        return {**household_defaults(), **chosen}

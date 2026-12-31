@@ -177,26 +177,6 @@ class Query(Contract):
     group_by: GroupBy | None = None
     compare: Literal["previous_period"] | None = None
 
-    @model_validator(mode="before")
-    @classmethod
-    def legacy_query(cls, value):
-        if not isinstance(value, dict):
-            return value
-        data = dict(value)
-        date_field = data.pop("date_field", None)
-        daily = data.pop("group_by_day", False)
-        if data.get("period") == "current_month":
-            if not date_field:
-                raise ValueError("Legacy current_month needs date_field")
-            data["period"] = {"kind": "this_month", "field": date_field}
-        elif date_field:
-            raise ValueError("date_field is only accepted with legacy current_month")
-        if daily:
-            if not date_field or "group_by" in data:
-                raise ValueError("Invalid legacy daily grouping")
-            data["group_by"] = {"field": date_field, "bucket": "day"}
-        return data
-
     @model_validator(mode="after")
     def valid_period(self):
         if self.group_by and not self.aggregate:
@@ -237,9 +217,7 @@ class Chart(Contract):
 
 class Component(Contract):
     key: Key
-    kind: Literal[
-        "table", "cards", "form", "metric", "text", "agenda", "chart", "list", "gallery", "daily_totals"
-    ]
+    kind: Literal["table", "cards", "form", "metric", "text", "agenda", "chart", "list", "gallery"]
     title: Label
     type_key: Key | None = None
     query_key: Key | None = None
@@ -261,8 +239,6 @@ class Component(Contract):
             raise ValueError("Only metrics can display comparison deltas")
         if self.kind == "list" and len(self.fields) > 2:
             raise ValueError("Lists display the title plus at most two fields")
-        if self.kind == "daily_totals" and not self.query_key:
-            raise ValueError("Daily totals need a saved daily sum query")
         if self.date_mode != "date" and self.kind != "agenda":
             raise ValueError("Only agenda components accept yearly date mode")
         if self.kind == "agenda" and not self.fields:

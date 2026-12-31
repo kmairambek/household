@@ -11,21 +11,27 @@ import { ArrowRight, CircleHelp, Home, Leaf, ShieldCheck } from "lucide-react";
 import { api } from "../api";
 import { errorText } from "../utils";
 import { Icon } from "./ui";
+import { HomeBasics } from "./HomeBasics";
+/** Where the server says its setup code. */
+const LOG = "docker compose logs api";
 export function Login({
   config,
   registration,
+  firstVisit = false,
   onLogin,
   invite,
   onDismissInvite,
 }: {
   registration: boolean;
+  /** Nobody has an account on this server yet. */
+  firstVisit?: boolean;
   config: InstallationConfig;
   invite: string;
   onDismissInvite: () => void;
   onLogin: () => void;
 }) {
   const [chosenLocale, setChosenLocale] = useState<string | null>(null);
-  const [register, setRegister] = useState(Boolean(invite));
+  const [register, setRegister] = useState(Boolean(invite) || firstVisit);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const submit = async (e: FormEvent<HTMLFormElement>) => {
@@ -87,18 +93,22 @@ export function Login({
           <h2>
             {invite
               ? t("login.you_re_invited_home")
-              : register
-                ? t("login.make_yourself_at_home")
-                : t("login.welcome_back")}
+              : firstVisit
+                ? t("first.title")
+                : register
+                  ? t("login.make_yourself_at_home")
+                  : t("login.welcome_back")}
           </h2>
           <p>
             {invite
               ? register
                 ? t("login.create_your_own_account_to_join_this_household")
                 : t("login.sign_in_to_accept_your_household_invitation")
-              : register
-                ? t("login.create_your_account_and_a_private_household")
-                : t("login.your_household_is_waiting_on_every_device")}
+              : firstVisit
+                ? t("first.detail")
+                : register
+                  ? t("login.create_your_account_and_a_private_household")
+                  : t("login.your_household_is_waiting_on_every_device")}
           </p>
           {error && (
             <div className="error" role="alert">
@@ -124,6 +134,23 @@ export function Login({
             </select>
           </label>
           <form id="login-form" onSubmit={(e) => void submit(e)}>
+            {firstVisit && (
+              <label className="field">
+                {t("first.code")}
+                <input
+                  name="setup_code"
+                  required
+                  maxLength={40}
+                  autoComplete="off"
+                  autoCapitalize="characters"
+                  spellCheck={false}
+                  aria-describedby="setup-code-help"
+                />
+                <small id="setup-code-help">
+                  {t("first.code_help")} <code>{LOG}</code>
+                </small>
+              </label>
+            )}
             {register && (
               <>
                 <label className="field">
@@ -168,6 +195,7 @@ export function Login({
                 maxLength={200}
               />
             </label>
+            {register && !invite && <HomeBasics config={config} />}
             <button className="button primary full-width" disabled={busy}>
               {busy
                 ? t("householdonboarding.one_moment")
@@ -247,7 +275,7 @@ export function Login({
           )}
           <p className="login-help">
             <CircleHelp size={15} />{" "}
-            {registration
+            {registration || firstVisit
               ? t("login.your_data_stays_on_this_installation")
               : t(
                   "login.your_installation_operator_can_create_an_account_for_you",

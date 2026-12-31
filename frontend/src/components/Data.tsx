@@ -97,7 +97,6 @@ export function Block({
         )}
         {c.kind !== "form" &&
           c.kind !== "metric" &&
-          c.kind !== "daily_totals" &&
           c.kind !== "chart" &&
           state.member.role !== "viewer" && (
             <button
@@ -149,7 +148,7 @@ export function Block({
             </p>
           )}
         </div>
-      ) : c.kind === "chart" || c.kind === "daily_totals" ? (
+      ) : c.kind === "chart" ? (
         <Chart component={c} data={data} field={aggregateField} state={state} />
       ) : data.rows.length === 0 ? (
         <div className="empty-inline">
@@ -267,28 +266,21 @@ export function Block({
           </table>
         </div>
       )}
-      {data?.truncated &&
-        c.kind !== "metric" &&
-        c.kind !== "daily_totals" &&
-        c.kind !== "chart" && (
-          <div className="panel-footnote more-entries">
-            <span role="status">
-              {tr("data.showing_count", {
-                shown: data.rows.length,
-                count: data.total,
-              })}
-            </span>
-            {!preview && (
-              <button
-                className="button secondary"
-                disabled={busy}
-                onClick={more}
-              >
-                {tr(busy ? "data.loading" : "data.show_more")}
-              </button>
-            )}
-          </div>
-        )}
+      {data?.truncated && c.kind !== "metric" && c.kind !== "chart" && (
+        <div className="panel-footnote more-entries">
+          <span role="status">
+            {tr("data.showing_count", {
+              shown: data.rows.length,
+              count: data.total,
+            })}
+          </span>
+          {!preview && (
+            <button className="button secondary" disabled={busy} onClick={more}>
+              {tr(busy ? "data.loading" : "data.show_more")}
+            </button>
+          )}
+        </div>
+      )}
     </section>
   );
 }

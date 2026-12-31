@@ -1,6 +1,23 @@
 # Changelog
 
-## Unreleased
+## 1.0.0 – 2026-12-31
+
+The first version for any family and any purpose. Everything below is new since 0.3.0.
+
+**Install in ten minutes.** One command writes the settings, one starts the app from published images for Intel
+and ARM. The first person opens the page, enters the setup code from the server's log and chooses language,
+timezone and currency. A small setup without voice messages and antivirus needs 2 GB of memory. See
+docs/deployment.md.
+
+**This installation.** Whoever runs the server sees under More whether backups, storage, models, voice messages,
+Telegram and reminders work, and what to do when they do not. After an upgrade with exactly one household, its
+owners see it. For anybody else: `manage.py operator USERNAME`.
+
+**A stable contract.** `household.v1` is version 1.0: later versions only add to it. The old words
+`current_month`, `date_field`, `group_by_day` and `daily_totals` are gone. The upgrade rewrites saved pages, queries
+and history; a program of your own has to send the new words. See docs/contract.md.
+
+**The first backup** of a new installation starts as soon as the app has its tables, instead of failing once.
 
 **Years of entries.** Totals, groups, search and filters now cover everything you saved, not the first 2,000
 entries, and a household can hold 100,000. Lists, tables, cards and galleries have **Show more**.

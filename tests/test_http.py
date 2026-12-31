@@ -19,21 +19,27 @@ SETTINGS = {
 
 
 class Address(str):
-    """Where the server listens, with the settings its worker needs."""
+    """Where the server listens, with the settings its worker needs and the log it writes."""
 
-    def __new__(cls, url, env):
+    def __new__(cls, url, env, log):
         address = super().__new__(cls, url)
-        address.env = env
+        address.env, address.log = env, log
         return address
 
 
 @pytest.fixture(scope="module")
-def server(tmp_path_factory):
+def server(request, tmp_path_factory):
+    """Give other settings with @pytest.mark.parametrize("server", [{...}], indirect=True)."""
     directory = tmp_path_factory.mktemp("http")
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
-    env = {**os.environ, **SETTINGS, "DATABASE_URL": f"sqlite:///{directory / 'http.sqlite3'}"}
+    env = {
+        **os.environ,
+        **SETTINGS,
+        **getattr(request, "param", {}),
+        "DATABASE_URL": f"sqlite:///{directory / 'http.sqlite3'}",
+    }
     subprocess.run(
         [sys.executable, "manage.py", "migrate", "--noinput"], env=env, check=True, capture_output=True
     )
@@ -64,7 +70,7 @@ def server(tmp_path_factory):
                 time.sleep(0.1)
             else:
                 pytest.fail((directory / "server.log").read_text())
-            yield Address(url, env)
+            yield Address(url, env, directory / "server.log")
         finally:
             proc.terminate()
             proc.wait(timeout=10)

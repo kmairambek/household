@@ -49,8 +49,16 @@ jobs:
           FILE_MAX_MB=300
           FILE_QUOTA_GB=1
           ENV
-      - name: Start isolated simulator stack
-        run: docker compose --project-name household-e2e --env-file "$RUNNER_TEMP/household-e2e.env" --profile attachments up -d --build --wait web worker clamav
+      - name: First visit to a new, closed server
+        run: |
+          compose() { docker compose --project-directory .. --project-name household-e2e --env-file "$RUNNER_TEMP/household-e2e.env" --profile attachments "$@"; }
+          HOUSEHOLD_REGISTRATION=false compose up -d --build --wait web worker clamav
+          code=$(compose logs --no-log-prefix api | sed -n 's/.*setup code is //p' | tail -1)
+          test -n "$code"
+          E2E_SETUP_CODE="$code" npm run test:e2e -- first-visit
+        working-directory: frontend
+      - name: Open the sign-up for the other journeys
+        run: docker compose --project-name household-e2e --env-file "$RUNNER_TEMP/household-e2e.env" --profile attachments up -d --wait web worker clamav
       - name: Browser acceptance (five-minute suite limit)
         # Every journey signs up from one address, which no family does. Clear the sign-up limit meanwhile.
         run: |

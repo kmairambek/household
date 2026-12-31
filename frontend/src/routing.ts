@@ -9,6 +9,7 @@ const views = new Set([
   "household",
   "account",
   "connections",
+  "installation",
   "search",
   "templates",
   "spaces",

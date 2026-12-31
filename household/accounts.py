@@ -21,6 +21,7 @@ from household_sdk.contracts import Contract
 from .cloud import forget_member
 from .kernel import fail, transaction_actor
 from .localization import (
+    HomeChoices,
     client_config,
     household_defaults,
     preferences_for,
@@ -140,6 +141,7 @@ def account_snapshot(request):
             "username": user.username,
             "name": user.first_name or user.username,
             "has_password": user.has_usable_password(),
+            "operator": user.is_staff,
         },
         "households": [
             {"id": str(m.household_id), "name": m.household.name, "role": m.role, "member_id": m.id}
@@ -161,13 +163,13 @@ def require_owner(actor):
         fail("forbidden", "Only household owners can manage this setting", 403)
 
 
-def create_household(user, name):
+def create_household(user, name, basics=None):
     with transaction.atomic():
         if not get_user_model().objects.select_for_update().filter(pk=user.pk, is_active=True).exists():
             fail("unauthorized", "Sign in to continue", 401)
         if Member.objects.filter(user=user, is_active=True).count() >= 50:
             fail("household_limit", "An account can belong to at most 50 households", 409)
-        home = Household.objects.create(name=name, **household_defaults())
+        home = Household.objects.create(name=name, **(basics or household_defaults()))
         return Member.objects.create(user=user, household=home, role="owner")
 
 
@@ -221,7 +223,7 @@ def accept_invite(user, token):
     return membership
 
 
-class HouseholdInput(Contract):
+class HouseholdInput(HomeChoices):
     name: str = Field(min_length=1, max_length=100, pattern=r"\S")
 
 
@@ -317,7 +319,7 @@ def register_account_routes(api, db_endpoint):
     @db_endpoint
     def household_create(request: Request):
         data = HouseholdInput.model_validate_json(request.body)
-        actor = create_household(user_for(request), data.name.strip())
+        actor = create_household(user_for(request), data.name.strip(), data.basics())
         request.session["active_household_id"] = str(actor.household_id)
         return account_snapshot(request)
 

@@ -1,71 +1,91 @@
-# Deploy Household
+# Install Household
 
-This recipe starts from a clone and a Linux host with Docker Engine/Compose, persistent disk,
-and a public hostname pointed at the host. Allow inbound TCP 80/443; keep the API, database,
-metrics, antivirus, and speech services on the private Compose network. Start with 8 GB RAM
-when enabling speech and antivirus together; measure actual load before sizing a shared host.
+You need a computer that stays on, with [Docker](https://docs.docker.com/engine/install/) and its Compose
+plugin, Git and Python 3.9 or later. Images are published for Intel and ARM, so nothing is built.
+
+| Setup | Memory | What it has |
+| --- | --- | --- |
+| Full | 8 GB | Everything: voice messages and a virus check of every file |
+| Small | 2 GB | **No voice messages. Nobody checks uploaded files for viruses**, and the app says so beside each one |
+
+An assistant is separate. A local model needs its own memory, on this computer or another one.
 
 ## First installation
 
-1. Check out the release tag and run `python3 scripts/configure.py`. It writes a private
-   `.env` and refuses to replace an existing one. Keep that file outside Git and backups
-   accessible only to the operator.
-2. Edit `.env` (replace `family.example.com` with your real hostname):
-
-   ```dotenv
-   HOUSEHOLD_VERSION=0.3.0
-   HOUSEHOLD_AUTO_MIGRATE=true
-   DJANGO_DEBUG=false
-   SITE_ADDRESS=family.example.com
-   DJANGO_ALLOWED_HOSTS=family.example.com,localhost,127.0.0.1
-   CSRF_TRUSTED_ORIGINS=https://family.example.com
-   WEBAUTHN_RP_ID=family.example.com
-   WEBAUTHN_ORIGINS=https://family.example.com
-   BIND_ADDRESS=0.0.0.0
-   HTTP_PORT=80
-   HTTPS_PORT=443
-   HOUSEHOLD_REGISTRATION=false
-   HOUSEHOLD_ALLOW_SIMULATOR=false
-   TELEGRAM_MODE=off
-   ```
-
-3. Build and start the release, including scheduled backups:
+1. Get the release and write its settings:
 
    ```sh
-   docker compose --profile production up --build -d
-   docker compose ps
-   docker compose exec api python manage.py check --deploy --fail-level WARNING
-   docker compose exec api python manage.py bootstrap_household \
-     --username owner --name "Your name" --household "Our household"
+   git clone --branch v1.0.0 https://github.com/kmairambek/household.git
+   cd household
+   python3 scripts/configure.py --host family.example.com      # add --small for the small setup
    ```
 
-4. Enter a strong password at the bootstrap prompt, then sign in
-   over HTTPS. The owner has a password; public registration stays closed. Do not run
-   `seed_demo` or `scripts/local.py` on a public installation.
-5. Select an allowed AI provider and model in Connections and run its connection check.
-   An external provider needs both the installation allowlist/`AI_ALLOW_CLOUD` and household
-   consent. The simulator is for local/CI acceptance only. Ollama on a Linux host is reached
-   using the `host.docker.internal` mapping; ensure its bind/firewall settings admit only the
-   intended container network.
-6. Enable optional services below. Follow [Telegram setup](telegram.md) to create/connect
-   the bot. Complete the restore drill in [the runbook](runbook.md) before inviting real users.
+   This writes a private `.env` with new secrets and never replaces an existing one. Keep a copy of it in a
+   safe place outside this folder; a backup cannot be used fully without it.
 
-The release workflow builds backend, web, speech and backup images for amd64/arm64 after
-verification and e2e succeed on a `v*` tag. If the repository is hosted on GitHub and GHCR
-publishing is configured, set `HOUSEHOLD_IMAGE_PREFIX=ghcr.io/owner/repository` (lowercase),
-then `docker compose --profile production pull` and `up -d --no-build`. A local tag does not
-publish images or deploy a server. Source builds remain fully supported.
+2. Start it:
+
+   ```sh
+   docker compose up -d
+   ```
+
+3. Open the address. Nobody has an account yet, so the page asks for a **setup code**. The server wrote it
+   into its log:
+
+   ```sh
+   docker compose logs api
+   ```
+
+4. Choose your language, timezone and currency, and create your account. You are the owner of the first
+   household and you run this installation. From now on nobody can sign up without an invitation.
+
+5. Open **More → This installation**. It shows whether backups, files, the assistant, voice messages and
+   Telegram work, and names the command that helps when something does not. Voice messages and the virus
+   check need a few minutes after the first start to download what they use.
+
+### The address
+
+| Command | Who can open it |
+| --- | --- |
+| `--host family.example.com` | Everybody with the address. Point the name at your server and allow TCP 80 and 443. The certificate comes by itself |
+| `--host home.internal` | People in your own network, if its DNS knows the name. Names ending in `.internal`, `.local` or `.home.arpa` get a certificate of your own server, which each device has to trust once |
+| no `--host` | Only this computer, at `https://localhost:8448`. The browser warns about the certificate |
+
+Phones record voice messages and install the app only over HTTPS with a trusted certificate. Keep the API,
+database, metrics, antivirus and speech services inside the private Compose network.
+
+### Next steps
+
+- **Assistant.** Install [Ollama](https://ollama.com), run `ollama pull qwen3:4b`, and choose the model under
+  **Connections**. On Linux, let Ollama listen on an address the Docker network can reach and keep it closed
+  to everyone else. A cloud model needs `AI_ALLOW_CLOUD=true` and the consent of the household's owner.
+- **Telegram.** Follow [its guide](telegram.md).
+- **Backups.** They run daily on the same computer. Set up an encrypted copy elsewhere and try a restore with
+  [the runbook](runbook.md) before you rely on the app.
+- **Another person who runs the server**: `docker compose exec api python manage.py operator USERNAME`, and
+  `--remove` to take it back. It shows them **This installation**, not the data of any family.
+
+Without a browser, `docker compose exec api python manage.py bootstrap_household --username owner --name
+"Your name" --household "Our household"` creates the owner instead. Never run `seed_demo` or `scripts/local.py`
+on a server.
+
+### Build the images yourself
+
+Set `HOUSEHOLD_IMAGE_PREFIX=ai-household` and `HOUSEHOLD_VERSION=local` in `.env`, then run
+`docker compose up -d --build`. A fork publishes its own images when you push a tag that starts with `v`.
 
 ## Optional services
 
-For audio, set `SPEECH_BASE_URL=http://speech:8091` and `SPEECH_MODEL=base`; start with
-`docker compose --profile production --profile voice up --build -d`. The first speech start
+`COMPOSE_PROFILES` in `.env` names the optional services that `docker compose up -d` starts: `production`
+(daily backups), `voice` and `attachments` (antivirus).
+
+For audio, add `voice` and set `SPEECH_BASE_URL=http://speech:8091` and `SPEECH_MODEL=base`. The first speech start
 downloads the selected model. Cached models work offline. `SPEECH_LANGUAGE_HINT=auto`
 automatically detects language; `locale` forces the resolved language, `off` omits the hint.
 Allowed models: `tiny`, `base`, `small`, and their `.en` variants. Recording on phones requires
 HTTPS; audio upload remains available where microphone access is unavailable.
 
-For photos, videos and files, set `ATTACHMENTS_ENABLED=true` and add `--profile attachments`.
+For photos, videos and files, set `ATTACHMENTS_ENABLED=true`. The virus check needs the profile `attachments`.
 
 | Setting | Default | Meaning |
 | --- | --- | --- |

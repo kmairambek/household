@@ -345,7 +345,46 @@ def sync_offsite(root):
     write_marker(root, "last-success")
 
 
-def backup_cycle(root, objects, force=False, pin=False):
+def report(root, path=None):
+    """Tell the app how the last attempt went. A backup counts even when this cannot be written."""
+    try:
+        stats = {
+            "kept": len(complete_backups(root)),
+            "offsite": bool(os.environ.get("BACKUP_RESTIC_REPOSITORY")),
+        }
+        moment = "now()"
+        if path:
+            # When it was finished, which can be long before this service started.
+            moment = f"to_timestamp({(root / 'last-success').stat().st_mtime:.3f})"
+            rows = json.loads((path / "manifest.json").read_text()).get("objects", [])
+            stats |= {
+                "bytes": (path / "database.dump").stat().st_size + sum(row["size"] for row in rows),
+                "files": len(rows),
+            }
+        sql = f"""
+            INSERT INTO household_workerheartbeat AS row (key, last_cycle_at, last_success_at, cycle_count,
+                failure_count, reminders_created, webhook_delivered, telegram_delivered, stats, stats_at)
+            VALUES ('backup', {moment}, {moment if path else "NULL"}, 1, {int(not path)},
+                0, 0, 0, '{json.dumps(stats)}', now())
+            ON CONFLICT (key) DO UPDATE SET last_cycle_at = excluded.last_cycle_at,
+                last_success_at = coalesce(excluded.last_success_at, row.last_success_at),
+                cycle_count = row.cycle_count + 1, failure_count = row.failure_count + excluded.failure_count,
+                stats = row.stats || excluded.stats, stats_at = now()"""
+        run("psql", "-XqAt", "-v", "ON_ERROR_STOP=1", "-c", sql, timeout=30)
+    except (subprocess.SubprocessError, OSError, ValueError, KeyError):
+        print(json.dumps({"event": "backup_not_reported", "level": "WARNING"}), flush=True)
+
+
+def installed():
+    """Whether the app has created its tables. On the first start it needs a moment."""
+    sql = "SELECT to_regclass('public.household_fileobject') IS NOT NULL"
+    return (
+        run("psql", "-XqAt", "-v", "ON_ERROR_STOP=1", "-c", sql, text=True, timeout=30).stdout.strip() == "t"
+    )
+
+
+def backup_cycle(root, objects, force=False, pin=False, tell=False):
+    """One round. With `tell` the app hears about the last backup even when it is not time for a new one."""
     if pin and not force:
         raise ValueError("Pinning requires an explicit one-time backup")
     root = Path(root)
@@ -360,8 +399,12 @@ def backup_cycle(root, objects, force=False, pin=False):
         )
         path = create_backup(root, objects, pin=pin) if created else root / selected
         success = root / "last-success"
-        if created or not success.exists() or success.stat().st_mtime < marker.stat().st_mtime:
+        due = created or not success.exists() or success.stat().st_mtime < marker.stat().st_mtime
+        if due:
             sync_offsite(root)
+        if due or tell:
+            report(root, path)
+        if due:
             print(json.dumps({"event": "backup_complete", "backup": path.name}), flush=True)
         return path
 
@@ -399,18 +442,30 @@ def main():
     except ValueError as error:
         parser.error(str(error))
     os.umask(0o077)
+    waiting, told = False, False
     while True:
         try:
+            if not args.once and args.unpin is None and not installed():
+                if not waiting:
+                    print(json.dumps({"event": "backup_waiting", "level": "INFO"}), flush=True)
+                waiting = True
+                time.sleep(5)
+                continue
             if args.unpin is not None:
                 unpin_backup(args.root, args.unpin)
                 print(json.dumps({"event": "backup_unpinned", "backup": args.unpin}), flush=True)
                 return
-            backup_cycle(args.root, args.objects, force=args.once, pin=args.pin)
+            backup_cycle(args.root, args.objects, force=args.once, pin=args.pin, tell=not told)
+            told = True
             if args.once:
                 return
-        except Exception:
+        except Exception as error:
             # Subprocess errors can contain connection strings; never print raw stderr.
             print(json.dumps({"event": "backup_failed", "level": "ERROR"}), flush=True)
+            # Another backup that is running right now is no failure of the backups.
+            if args.unpin is None and not isinstance(error, BlockingIOError):
+                report(Path(args.root))
+                told = False
             if args.once or args.unpin is not None:
                 raise SystemExit(1) from None
         time.sleep(60)

@@ -3,7 +3,9 @@
 import importlib.util
 import json
 import os
+import subprocess
 import sys
+import time
 from datetime import datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -211,21 +213,78 @@ def test_pin_requires_explicit_once_and_scheduler_never_pins(monkeypatch, tmp_pa
     cycle.assert_not_called()
     monkeypatch.setattr(sys, "argv", ["backup.py", "--root", str(tmp_path)])
     with (
+        patch.object(backup, "installed", return_value=True),
         patch.object(backup, "backup_cycle") as cycle,
         patch.object(backup.time, "sleep", side_effect=StopIteration),
         pytest.raises(StopIteration),
     ):
         backup.main()
-    cycle.assert_called_once_with(str(tmp_path), "/objects", force=False, pin=False)
+    cycle.assert_called_once_with(str(tmp_path), "/objects", force=False, pin=False, tell=True)
     with pytest.raises(ValueError, match="one-time"):
         backup.backup_cycle(tmp_path, "/objects", pin=True)
+
+
+def test_a_new_installation_is_backed_up_as_soon_as_its_tables_exist(monkeypatch, tmp_path, capsys):
+    monkeypatch.setattr(sys, "argv", ["backup.py", "--root", str(tmp_path)])
+    with (
+        patch.object(backup, "installed", side_effect=[False, False, True]),
+        patch.object(backup, "backup_cycle") as cycle,
+        patch.object(backup.time, "sleep", side_effect=[None, None, StopIteration]) as sleep,
+        pytest.raises(StopIteration),
+    ):
+        backup.main()
+    cycle.assert_called_once()
+    assert [call.args for call in sleep.call_args_list] == [(5,), (5,), (60,)]
+    printed = capsys.readouterr().out
+    assert printed.count("backup_waiting") == 1 and "backup_failed" not in printed
+
+
+def test_a_database_that_does_not_answer_is_a_failed_backup(monkeypatch, tmp_path, capsys):
+    monkeypatch.setattr(sys, "argv", ["backup.py", "--root", str(tmp_path)])
+    with (
+        patch.object(backup, "run", side_effect=subprocess.CalledProcessError(2, "psql")),
+        patch.object(backup.time, "sleep", side_effect=StopIteration),
+        pytest.raises(StopIteration),
+    ):
+        backup.main()
+    assert "backup_failed" in capsys.readouterr().out
+
+
+def test_the_app_hears_about_backups_after_a_start_and_after_a_failure(monkeypatch, tmp_path):
+    name = "20260906T172001423346Z"
+    complete_fixture(tmp_path, name)
+    (tmp_path / "last-local").write_text(name)
+    (tmp_path / "last-success").write_text("")
+    finished = time.time() - 3600
+    os.utime(tmp_path / "last-success", (finished, finished))
+    os.utime(tmp_path / "last-local", (finished - 60, finished - 60))
+    monkeypatch.setattr(sys, "argv", ["backup.py", "--root", str(tmp_path)])
+    offline = subprocess.CalledProcessError(2, "psql")
+    # A start, a quiet round, a database that is away, its return, a quiet round and a busy lock.
+    rounds = [True, True, offline, True, True, BlockingIOError(), True]
+    with (
+        patch.object(backup, "installed", side_effect=rounds),
+        patch.object(backup, "create_backup") as dump,
+        patch.object(backup, "report") as told,
+        patch.object(backup.time, "sleep", side_effect=[None] * 6 + [StopIteration]),
+        pytest.raises(StopIteration),
+    ):
+        backup.main()
+    dump.assert_not_called()
+    assert [call.args[1:] for call in told.call_args_list] == [(tmp_path / name,), (), (tmp_path / name,)]
+    with patch.object(backup, "run") as command:
+        backup.report(tmp_path, tmp_path / name)
+        backup.report(tmp_path)
+    good, bad = (call.args[-1] for call in command.call_args_list)
+    # The time of the backup itself, so an old one is still seen as late.
+    assert good.count(f"to_timestamp({finished:.3f})") == 2 and "now(), NULL" in bad
 
 
 def test_once_pin_is_explicit_and_unpin_never_creates_a_backup(monkeypatch, tmp_path):
     monkeypatch.setattr(sys, "argv", ["backup.py", "--root", str(tmp_path), "--once", "--pin"])
     with patch.object(backup, "backup_cycle") as cycle:
         backup.main()
-    cycle.assert_called_once_with(str(tmp_path), "/objects", force=True, pin=True)
+    cycle.assert_called_once_with(str(tmp_path), "/objects", force=True, pin=True, tell=True)
     snapshot = complete_fixture(tmp_path, "20260907T090000000000Z")
     (snapshot / "KEEP").write_text("Pinned checkpoint")
     monkeypatch.setattr(sys, "argv", ["backup.py", "--root", str(tmp_path), "--unpin", snapshot.name])

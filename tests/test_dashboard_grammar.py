@@ -169,41 +169,6 @@ def test_sealed_group_field_is_rejected_for_cloud(owner):
         query_rows(owner, Query(type_key="note", aggregate="count", group_by={"field": "title"}), cloud=True)
 
 
-def test_legacy_query_normalizes_without_rewriting_resource(owner):
-    apply(owner, seed_operations(CASES[0]))
-    legacy = {
-        "type_key": "expense",
-        "period": "current_month",
-        "date_field": "date",
-        "group_by_day": True,
-        "aggregate": "sum",
-        "aggregate_field": "amount",
-    }
-    apply(
-        owner,
-        [
-            {"op": "query.save", "key": "legacy", "definition": legacy},
-            {
-                "op": "ui.put_page",
-                "key": "home",
-                "definition": {
-                    "title": "Legacy",
-                    "components": [
-                        {"key": "daily", "kind": "daily_totals", "title": "Days", "query_key": "legacy"}
-                    ],
-                },
-            },
-        ],
-    )
-    Resource.objects.filter(household=owner.household, kind="query", key="legacy").update(body=legacy)
-    state = describe(owner)
-    assert (
-        next(r for r in state["resources"] if r["key"] == "legacy")["body"]["period"]["kind"] == "this_month"
-    )
-    assert Resource.objects.get(household=owner.household, kind="query", key="legacy").body == legacy
-    query_rows(owner, Query.model_validate(legacy))
-
-
 @pytest.mark.parametrize(
     "component",
     [

@@ -80,6 +80,21 @@ it("does not resurrect a private account when an account response arrives after 
   expect(result.current.account).toBeNull();
   expect(result.current.state).toBeNull();
 });
+it("asks for the setup code only until the first account exists", async () => {
+  vi.mocked(api).mockImplementation(async (path) =>
+    path === "/auth/session"
+      ? { authenticated: false, registration_enabled: false, first_visit: true }
+      : path === "/account"
+        ? account
+        : path === "/state"
+          ? state
+          : { items: [] },
+  );
+  const { result } = renderHook(() => useHouseholdSession(vi.fn()));
+  await waitFor(() => expect(result.current.firstVisit).toBe(true));
+  act(() => result.current.signOut());
+  expect(result.current.firstVisit).toBe(false);
+});
 it("reloads after a write even when an older account poll is still pending", async () => {
   window.history.replaceState({}, "", "/h/h-one/home");
   let reads = 0;
